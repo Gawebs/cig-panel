@@ -4,6 +4,10 @@ import { NextResponse, type NextRequest } from 'next/server'
 // Pantallas para quien no inició sesión
 const GUEST_ROUTES = ['/ingresar']
 
+// Al escanear el QR de un formulario sin sesión iniciada: después de ingresar se vuelve a ese formulario.
+const COOKIE_VOLVER = 'cig-volver'
+const esQr = (ruta: string) => /^\/q\/[A-Za-z0-9-]{1,40}\/[a-z]{1,3}$/.test(ruta)
+
 function matches(pathname: string, routes: string[]) {
   return routes.some((route) => pathname === route || pathname.startsWith(`${route}/`))
 }
@@ -39,7 +43,19 @@ export async function proxy(request: NextRequest) {
     const url = request.nextUrl.clone()
     url.pathname = '/ingresar'
     url.search = ''
-    return NextResponse.redirect(url)
+    const respuesta = NextResponse.redirect(url)
+    if (esQr(pathname)) respuesta.cookies.set(COOKIE_VOLVER, pathname, { httpOnly: true, sameSite: 'lax', path: '/', maxAge: 900 })
+    return respuesta
+  }
+
+  const volver = request.cookies.get(COOKIE_VOLVER)?.value
+  if (user && pathname === '/' && volver) {
+    const url = request.nextUrl.clone()
+    url.pathname = esQr(volver) ? volver : '/'
+    url.search = ''
+    const respuesta = NextResponse.redirect(url)
+    respuesta.cookies.delete(COOKIE_VOLVER)
+    return respuesta
   }
 
   if (user && isGuestRoute) {

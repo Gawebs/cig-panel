@@ -105,6 +105,32 @@ export async function leerCodigoEnCanvas(canvas: HTMLCanvasElement): Promise<str
 }
 
 /** Lee el código PDF417 del frente del DNI. Devuelve el texto crudo o null. */
+/** Lee el código QR de una foto (el impreso en los formularios). Devuelve el texto o null. */
+export async function leerQr(foto: Blob): Promise<string | null> {
+  const zxing = await import('@zxing/library')
+  const hints = new Map()
+  hints.set(zxing.DecodeHintType.POSSIBLE_FORMATS, [zxing.BarcodeFormat.QR_CODE])
+  hints.set(zxing.DecodeHintType.TRY_HARDER, true)
+  const lector = new zxing.QRCodeReader()
+  const img = await cargarImagen(foto)
+  // Una foto de toda la hoja: el código es chico, así que se prueba también con la esquina ampliada.
+  const recortes: [number, number, number, number][] = [[0, 0, img.width, img.height], [img.width * 0.5, 0, img.width * 0.5, img.height * 0.4], [0, img.height * 0.6, img.width * 0.5, img.height * 0.4]]
+  for (const [sx, sy, sw, sh] of recortes) {
+    const lado = Math.min(1, 2000 / Math.max(sw, sh)) * (sw < img.width ? 2 : 1)
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.round(sw * lado)
+    canvas.height = Math.round(sh * lado)
+    canvas.getContext('2d')!.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height)
+    try {
+      const fuente = new zxing.HTMLCanvasElementLuminanceSource(canvas)
+      return lector.decode(new zxing.BinaryBitmap(new zxing.HybridBinarizer(fuente)), hints).getText()
+    } catch {
+      // probar el recorte siguiente
+    }
+  }
+  return null
+}
+
 export async function leerCodigoDni(foto: Blob): Promise<string | null> {
   const zxing = await import('@zxing/library')
   const hints = new Map()

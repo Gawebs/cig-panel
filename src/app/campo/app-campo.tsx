@@ -11,6 +11,7 @@ import {
 import { sincronizarPendientes } from '@/lib/campo/sincronizar'
 import { Relevamiento } from './relevamiento'
 import { nombrePropio } from '@/lib/ortografia'
+import { EscanearQr } from './escanear-qr'
 import { NuevoExpedienteCampo, guardarConfigCampo, leerConfigCampo, type ConfigCampo } from './nuevo'
 
 const LEYES: Record<string, string> = { ley_pierri: 'Pierri', ley_5670: 'La Milagrosa', ley_8162: 'Menem' }
@@ -278,6 +279,7 @@ export function AppCampo() {
                 + Nuevo expediente
               </button>
             )}
+            <EscanearQr enLinea={enLinea} />
             <input
               type="search"
               value={busqueda}

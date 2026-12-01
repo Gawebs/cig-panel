@@ -93,7 +93,7 @@ export default async function PaginaFormulario({ params }: { params: Promise<{ i
           Es el formulario original de Catastro. Los datos salen de la ficha del expediente: si corregís algo acá, se corrige en la ficha y en todos los formularios.
         </p>
       </div>
-      <EditorFormulario expedienteId={id} plantilla={plantilla} valoresFicha={valores} editable={editable} impreso={impreso} documentosImagen={documentosImagen} siguiente={siguiente} anterior={anterior} faltanDatos={faltanDatos} />
+      <EditorFormulario expedienteId={id} numero={exp.numero_interno} plantilla={plantilla} valoresFicha={valores} editable={editable} impreso={impreso} documentosImagen={documentosImagen} siguiente={siguiente} anterior={anterior} faltanDatos={faltanDatos} />
     </div>
   )
 }

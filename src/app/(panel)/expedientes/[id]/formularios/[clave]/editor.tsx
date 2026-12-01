@@ -5,6 +5,7 @@ import { aMedioEscribir } from '@/lib/formularios/a-medio-escribir'
 import { useRouter } from 'next/navigation'
 import { enlaceDocumento } from '@/actions/documentos'
 import { guardarFormulario, registrarImpresion } from '@/actions/formularios'
+import { urlQr } from '@/lib/formularios/qr'
 import { generarPdf, huellaDe } from '@/lib/formularios/imprimir'
 import { ESTADO_CIVIL_TEXTO, grupoCasilla, type CampoPlantilla, type Plantilla } from '@/lib/formularios/plantillas'
 
@@ -75,6 +76,8 @@ function PaginaPdf({ archivo, numero, ancho }: { archivo: string; numero: number
 
 export function EditorFormulario(props: {
   expedienteId: string
+  /** Número interno: va en el QR de cada hoja para subir el formulario firmado desde el celular. */
+  numero?: string
   plantilla: Plantilla
   valoresFicha: Record<string, string>
   editable: boolean
@@ -213,12 +216,12 @@ export function EditorFormulario(props: {
         const { url } = await enlaceDocumento(props.expedienteId, docId)
         if (url) imagenes[requisito] = await (await fetch(url)).arrayBuffer()
       }
-      const bytes = await generarPdf(plantilla, valores, imagenes)
+      const bytes = await generarPdf(plantilla, valores, imagenes, props.numero ? urlQr(window.location.origin, props.numero, plantilla.clave) : null)
       const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }))
       if (ventana) ventana.location.href = url
       else window.location.assign(url)
       await registrarImpresion(props.expedienteId, plantilla.clave, huellaDe(valores))
-      setMensaje({ tipo: 'ok', texto: 'Formulario listo para imprimir. Después de firmarlo, cargalo escaneado en la ficha.' })
+      setMensaje({ tipo: 'ok', texto: 'Formulario listo para imprimir. Ya firmado, escaneá con el celular el código QR de arriba a la derecha para subirlo.' })
     } catch (e) {
       ventana?.close()
       setMensaje({ tipo: 'error', texto: e instanceof Error ? e.message : 'No se pudo generar el formulario.' })
