@@ -9,7 +9,7 @@ import {
 } from '@/lib/campo/croquis-plantilla'
 import type { Actualizar } from './relevamiento'
 
-type Herramienta = 'lapiz' | 'linea' | 'rectangulo' | 'texto' | 'referencia'
+type Herramienta = 'ninguna' | 'referencia'
 
 const GRILLA = 50
 const TINTA = '#1b2a3a'
@@ -235,13 +235,9 @@ export function Croquis({ r, actualizar, siguiente, domicilio }: { r: Relevamien
   const [fondo, setFondo] = useState<ImageBitmap | null>(null)
   const [datos, setDatos] = useState<DatosCroquis>(() => r.croquisDatos ?? { ...DATOS_VACIOS, calleFrente: calleDe(domicilio ?? null) })
   const [trazos, setTrazos] = useState<Trazo[]>(r.croquisTrazos ?? [])
-  const [herramienta, setHerramienta] = useState<Herramienta>('linea')
-  const [grosor, setGrosor] = useState(5)
-  const [textoNuevo, setTextoNuevo] = useState('')
+  const [herramienta, setHerramienta] = useState<Herramienta>('ninguna')
   const [sinGuardar, setSinGuardar] = useState(!r.croquisId)
   const [guardado, setGuardado] = useState(false)
-  const [error, setError] = useState('')
-  const enCurso = useRef<Trazo | null>(null)
 
   useEffect(() => {
     if (!sobreImagen || !r.croquisId) return
@@ -251,7 +247,6 @@ export function Croquis({ r, actualizar, siguiente, domicilio }: { r: Relevamien
   }, [r.croquisId, sobreImagen])
 
   const zoom = sobreImagen ? 1 : datos.zoom ?? 1
-  const herramientaAntes = useRef<Herramienta>('linea')
 
   const pintar = (ctx: CanvasRenderingContext2D, extra: Trazo | null, conGrilla: boolean) => {
     if (sobreImagen) dibujarSobreImagen(ctx, fondo, conGrilla)
@@ -288,54 +283,16 @@ export function Croquis({ r, actualizar, siguiente, domicilio }: { r: Relevamien
     const caja = lienzo.current!.getBoundingClientRect()
     const x = aDibujo(((e.clientX - caja.left) / caja.width) * LADO, zoom)
     const y = aDibujo(((e.clientY - caja.top) / caja.height) * LADO, zoom)
-    // Líneas y rectángulos se acomodan a la grilla para que queden prolijos.
-    if (herramienta === 'linea' || herramienta === 'rectangulo') return [Math.round(x / (GRILLA / 2)) * (GRILLA / 2), Math.round(y / (GRILLA / 2)) * (GRILLA / 2)]
     return [x, y]
   }
 
-  const redibujar = (extra: Trazo | null) => {
-    const ctx = lienzo.current?.getContext('2d')
-    if (ctx) pintar(ctx, extra, true)
-  }
-
+  // Ya no se dibuja a mano: tocar el croquis solo sirve para marcar dónde está la referencia.
   const bajar = (e: React.PointerEvent) => {
+    if (herramienta !== 'referencia') return
     e.preventDefault()
     const p = punto(e)
-    if (herramienta === 'referencia') {
-      cambiarDatos({ referenciaLado: 'punto', referenciaPunto: [Math.round(p[0]), Math.round(p[1])] })
-      setHerramienta(herramientaAntes.current)
-      return
-    }
-    if (herramienta === 'texto') {
-      if (!textoNuevo.trim()) {
-        setError('Escribí primero el texto (por ejemplo “Pasillo” o “Árbol”) y después tocá dónde va.')
-        return
-      }
-      setError('')
-      cambiarTrazos([...trazos, { tipo: 'texto', en: p, texto: textoNuevo.trim() }])
-      setTextoNuevo('')
-      return
-    }
-    ;(e.target as HTMLElement).setPointerCapture(e.pointerId)
-    enCurso.current = herramienta === 'lapiz' ? { tipo: 'lapiz', puntos: [p], grosor } : { tipo: herramienta, desde: p, hasta: p, grosor }
-  }
-
-  const mover = (e: React.PointerEvent) => {
-    const t = enCurso.current
-    if (!t) return
-    const p = punto(e)
-    if (t.tipo === 'lapiz') t.puntos.push(p)
-    else if (t.tipo !== 'texto') t.hasta = p
-    redibujar(t)
-  }
-
-  const soltar = () => {
-    const t = enCurso.current
-    enCurso.current = null
-    if (!t) return
-    const valido = t.tipo === 'lapiz' ? t.puntos.length > 1 : t.tipo === 'texto' || t.desde[0] !== t.hasta[0] || t.desde[1] !== t.hasta[1]
-    if (valido) cambiarTrazos([...trazos, t])
-    else redibujar(null)
+    cambiarDatos({ referenciaLado: 'punto', referenciaPunto: [Math.round(p[0]), Math.round(p[1])] })
+    setHerramienta('ninguna')
   }
 
   const guardar = async () => {
@@ -364,13 +321,6 @@ export function Croquis({ r, actualizar, siguiente, domicilio }: { r: Relevamien
     void actualizar((x) => ({ ...x, croquisDatos: datos, croquisTrazos: [] }))
   }
 
-  const HERRAMIENTAS: { id: Herramienta; nombre: string }[] = [
-    { id: 'linea', nombre: 'Línea' },
-    { id: 'rectangulo', nombre: 'Rectángulo' },
-    { id: 'lapiz', nombre: 'Lápiz' },
-    { id: 'texto', nombre: 'Texto' },
-  ]
-
   const faltan = sobreImagen ? [] : faltantesCroquis(datos)
 
   return (
@@ -379,8 +329,8 @@ export function Croquis({ r, actualizar, siguiente, domicilio }: { r: Relevamien
         <h2 className="text-xl">Croquis</h2>
         <p className="mt-1 text-sm text-tenue">
           {sobreImagen
-            ? 'Este croquis se dibujó a mano. Podés seguir dibujando encima o pasar al croquis prediseñado.'
-            : 'La manzana ya está dibujada. Completá los datos de abajo preguntándole al vecino: se dibujan solos. Si falta algo, agregalo a mano con las herramientas.'}
+            ? 'Este croquis se dibujó a mano antes del croquis prediseñado. Pasá al prediseñado para completarlo con los datos.'
+            : 'La manzana ya está dibujada. Completá los datos de abajo preguntándole al vecino: se dibujan solos.'}
         </p>
       </div>
 
@@ -390,10 +340,7 @@ export function Croquis({ r, actualizar, siguiente, domicilio }: { r: Relevamien
         width={LADO}
         height={LADO}
         onPointerDown={bajar}
-        onPointerMove={mover}
-        onPointerUp={soltar}
-        onPointerCancel={soltar}
-        className="aspect-square w-full touch-none rounded-xl border border-linea bg-white"
+        className={`aspect-square w-full rounded-xl ${herramienta === 'referencia' ? 'touch-none' : ''} border border-linea bg-white`}
         aria-label="Croquis del lote"
       />
       {!sobreImagen && (
@@ -421,42 +368,12 @@ export function Croquis({ r, actualizar, siguiente, domicilio }: { r: Relevamien
       )}
       </div>
 
-      <details className="tarjeta p-4">
-        <summary className="cursor-pointer text-sm font-semibold text-azul">Dibujar algo a mano encima</summary>
-        <div className="mt-3 grid gap-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {HERRAMIENTAS.map((h) => (
-              <button
-                key={h.id}
-                onClick={() => setHerramienta(h.id)}
-                className={`rounded-md border px-3 py-2 text-sm font-semibold ${herramienta === h.id ? 'border-azul bg-azul text-white' : 'border-linea bg-papel'}`}
-              >
-                {h.nombre}
-              </button>
-            ))}
-            <select value={grosor} onChange={(e) => setGrosor(Number(e.target.value))} className="rounded-md border border-linea bg-papel px-2 py-2 text-sm" aria-label="Grosor">
-              <option value={3}>Fino</option>
-              <option value={5}>Medio</option>
-              <option value={10}>Grueso</option>
-            </select>
-          </div>
-          {herramienta === 'texto' && (
-            <input
-              value={textoNuevo}
-              onChange={(e) => setTextoNuevo(e.target.value)}
-              placeholder="Escribí (ej.: Pasillo, Árbol, Canal) y tocá el dibujo"
-              className="campo"
-              aria-label="Texto para el croquis"
-            />
-          )}
-          {error && <p className="text-sm text-error">{error}</p>}
-          <div className="flex flex-wrap gap-2">
-            <button className="boton" disabled={!trazos.length} onClick={() => cambiarTrazos(trazos.slice(0, -1))}>Deshacer</button>
-            <button className="boton" disabled={!trazos.length} onClick={() => cambiarTrazos([])}>Borrar lo dibujado a mano</button>
-            {sobreImagen && <button className="boton" onClick={usarPlantilla}>Pasar al croquis prediseñado</button>}
-          </div>
+      {(sobreImagen || trazos.length > 0) && (
+        <div className="tarjeta flex flex-wrap gap-2 p-4">
+          {trazos.length > 0 && <button className="boton" onClick={() => cambiarTrazos([])}>Borrar lo que se dibujó a mano</button>}
+          {sobreImagen && <button className="boton" onClick={usarPlantilla}>Pasar al croquis prediseñado</button>}
         </div>
-      </details>
+      )}
 
       {!sobreImagen && (
         <>
@@ -533,7 +450,6 @@ export function Croquis({ r, actualizar, siguiente, domicilio }: { r: Relevamien
               type="button"
               className="boton justify-self-start"
               onClick={() => {
-                if (herramienta !== 'referencia') herramientaAntes.current = herramienta
                 setHerramienta('referencia')
                 lienzo.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
               }}
