@@ -58,3 +58,9 @@ Configuración en `supabase/marcos/*.json` (se cargan a `legal_frameworks.config
 - Nadie se registra solo (`enable_signup = false`); los usuarios se crean con `scripts/alta-municipio.mjs` (contraseñas provisorias en `credenciales/`, fuera de git). Cada uno la cambia en `/cuenta`.
 - Las funciones de la base no se pueden llamar sin sesión (migración `endurecer`); las nuevas tampoco (privilegios por defecto).
 - `next.config.ts` pone la política de contenido: si se suma un servicio externo o un recurso nuevo, agregarlo ahí o se bloquea. El sitio no usa la clave de servicio (`src/lib/supabase/admin.ts` no se importa en ningún lado).
+
+## Trabajo en paralelo, QR y apertura desde el celular (1-dic-2026)
+- **Sin pisarse:** los formularios que guardan una fila entera mandan `_antes` (lo que había al abrir) y el servidor usa `fusionar` (`src/lib/fusion.ts`): guarda solo lo que se tocó y avisa si otro cambió el mismo dato. Todo formulario nuevo que edite una fila completa tiene que hacer lo mismo.
+- **Novedades:** `src/actions/novedades.ts` arma la lista desde las tablas (no desde `audit_log`, que solo leen dirección y subdirección).
+- **QR de formularios:** `generarPdf(..., qr)` dibuja el código en `LUGAR_QR` (`src/lib/formularios/qr.ts`). Formulario nuevo: verificar con PyMuPDF que ese rincón quede libre y sumar su letra a `CODIGO_FORMULARIO`. `/q/<numero>/<letra>` → `/expedientes/[id]/firmado/[clave]`. El proxy recuerda el QR con la cookie `cig-volver` si hay que ingresar.
+- **Apertura desde `/campo`:** store `aperturas` de IndexedDB (versión 2). Se crea con `abrirExpedienteDesdeCampo`, que reusa `abrirExpediente` y no duplica gracias a `origen_datos.apertura_celular`. El id provisorio pasa al real con `idReal` (localStorage `cig-campo-ids`): las escrituras con el id viejo se redirigen solas.
