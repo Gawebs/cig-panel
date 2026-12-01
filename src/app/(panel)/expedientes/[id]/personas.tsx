@@ -25,6 +25,7 @@ export type PersonaFila = {
   ocupacion: string | null
   sexo?: string | null
   fecha_nacimiento?: string | null
+  edad_declarada?: number | null
 }
 
 const VACIA: Omit<PersonaFila, 'id' | 'rol'> = {
@@ -118,6 +119,7 @@ function FormPersona({ expedienteId, municipioId, persona, onListo }: { expedien
         )}
         {esFamiliar && (
           <>
+            {!p.fecha_nacimiento && <label className="grid gap-1"><span className="text-sm font-semibold">Edad</span><input id={`${clave}-edad`} name="edad_declarada" defaultValue={p.edad_declarada ?? ''} inputMode="numeric" maxLength={3} className="campo" /></label>}
             <label className="grid gap-1"><span className="text-sm font-semibold">Vínculo</span><input id={`${clave}-vinc`} name="vinculo" defaultValue={p.vinculo ?? ''} placeholder="Hijo, madre…" className="campo" /></label>
             <label className="grid gap-1"><span className="text-sm font-semibold">Ocupación</span><input id={`${clave}-ocup`} name="ocupacion" defaultValue={p.ocupacion ?? ''} className="campo" /></label>
           </>

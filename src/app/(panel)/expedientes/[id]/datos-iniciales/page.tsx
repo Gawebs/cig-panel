@@ -40,7 +40,7 @@ export default async function DatosIniciales({ params }: { params: Promise<{ id:
     .maybeSingle()
 
   const l = exp.legal_frameworks as unknown as { id: string; nombre: string; nombre_corto: string; usa_nomina_padrones: boolean; config: { pruebas_posesion: { descripcion: string } } }
-  const leyes: LeyOpcion[] = [{ id: l.id, nombre: l.nombre, nombreCorto: l.nombre_corto, usaNomina: l.usa_nomina_padrones, pruebas: l.config.pruebas_posesion.descripcion }]
+  const leyes: LeyOpcion[] = [{ id: l.id, nombre: l.nombre, nombreCorto: l.nombre_corto, usaNomina: l.usa_nomina_padrones, pruebas: l.config.pruebas_posesion.descripcion, grupoFamiliar: false }]
 
   const { data: localidades } = await supabase.from('localities').select('id, nombre').eq('municipality_id', exp.municipality_id).order('nombre')
   const valores: Record<string, string> = {}

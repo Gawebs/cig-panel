@@ -7,11 +7,12 @@ import { abrirExpediente, corregirDatosIniciales } from '@/actions/expedientes'
 import { LectorDni, type LecturaDni } from '@/components/lector-dni'
 import { CamposCatastro } from '@/components/pegar-catastro'
 import { BloqueConyuge } from './bloque-conyuge'
+import { BloqueFamilia } from './bloque-familia'
 import { subirDocumento } from '@/lib/subida'
 import { separarDomicilio } from '@/lib/dni'
 import { ESTADOS_CIVILES } from '@/lib/textos'
 
-export type LeyOpcion = { id: string; nombre: string; nombreCorto: string; usaNomina: boolean; pruebas: string }
+export type LeyOpcion = { id: string; nombre: string; nombreCorto: string; usaNomina: boolean; pruebas: string; grupoFamiliar: boolean }
 
 /** Para volver a esta pantalla con un expediente ya abierto y corregir lo cargado al principio. */
 export type Edicion = { expedienteId: string; titularId: string; municipioId: string; ley: string; valores: Record<string, string> }
@@ -228,6 +229,8 @@ function FormNuevoInterno({ leyes, localidades = [], edicion, inicial }: Props &
           </section>
 
           {conPareja && <BloqueConyuge valores={v} alFotos={(f) => { fotosConyuge.current = f }} />}
+
+          {elegida.grupoFamiliar && !edicion && <BloqueFamilia valores={v} />}
 
           <section className="tarjeta grid gap-4 p-5">
             <h2 className="text-xl">Padrón y datos de Catastro</h2>

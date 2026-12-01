@@ -16,8 +16,8 @@ export default async function NuevoExpediente() {
     .eq('activo', true)
 
   const leyes: LeyOpcion[] = (data ?? []).map((f) => {
-    const l = f.legal_frameworks as unknown as { id: string; nombre: string; nombre_corto: string; usa_nomina_padrones: boolean; config: { pruebas_posesion: { descripcion: string } } }
-    return { id: l.id, nombre: l.nombre, nombreCorto: l.nombre_corto, usaNomina: l.usa_nomina_padrones, pruebas: l.config.pruebas_posesion.descripcion }
+    const l = f.legal_frameworks as unknown as { id: string; nombre: string; nombre_corto: string; usa_nomina_padrones: boolean; config: { pruebas_posesion: { descripcion: string }; grupo_familiar?: boolean } }
+    return { id: l.id, nombre: l.nombre, nombreCorto: l.nombre_corto, usaNomina: l.usa_nomina_padrones, pruebas: l.config.pruebas_posesion.descripcion, grupoFamiliar: Boolean(l.config.grupo_familiar) }
   })
   const { data: localidades } = await supabase.from('localities').select('id, nombre').eq('municipality_id', ctx.municipio!.id).order('nombre')
   leyes.sort((a, b) => (a.id === 'ley_pierri' ? -1 : b.id === 'ley_pierri' ? 1 : a.nombreCorto.localeCompare(b.nombreCorto)))

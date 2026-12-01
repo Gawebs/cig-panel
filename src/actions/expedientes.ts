@@ -117,6 +117,10 @@ export async function abrirExpediente(_prev: Resultado, formData: FormData): Pro
     return conValores(formData, 'Los dos padrones no coinciden. Revisalos: Catastro no deja corregirlo después.')
   }
 
+  // El grupo familiar se revisa antes de abrir: si algo está mal, no queda un expediente a medias.
+  const familia = familiaresDelFormulario(formData, [d.dni, String(formData.get('c_dni') ?? '')])
+  if (familia.error) return conValores(formData, familia.error)
+
   const supabase = await createClient()
   const { data: id, error } = await supabase.rpc('abrir_expediente', {
     p_municipality: ctx.municipio.id,
@@ -155,6 +159,7 @@ export async function abrirExpediente(_prev: Resultado, formData: FormData): Pro
   // Si el cónyuge no se pudo guardar, el expediente igual queda abierto (volver a enviar abriría otro):
   // la ficha avisa que falta cargarlo.
   const conyuge = await guardarConyuge(id, formData)
+  for (const f of familia.personas) await guardarPersona(id, undefined, f)
 
   revalidatePath('/')
   // La pantalla sube las fotos del DNI (si hay) y después navega a la ficha.
@@ -177,6 +182,9 @@ const esquemaPersona = z.object({
   estado_civil: z.enum(['', 'soltero', 'casado', 'viudo', 'divorciado', 'conviviente']).optional().transform((v) => (v === undefined ? undefined : v || null)),
   vinculo: opcional(40).transform((v) => (v ? oracion(v) : v)),
   ocupacion: opcional(60).transform((v) => (v ? oracion(v) : v)),
+  edad_declarada: z.string().trim().optional()
+    .refine((v) => !v || /^\d{1,3}$/.test(v), 'La edad va solo con el número de años.')
+    .transform((v) => (v === undefined ? undefined : v ? Number(v) : null)),
   sexo: z.enum(['', 'F', 'M', 'X']).optional().transform((v) => (v === undefined ? undefined : v || null)),
   fecha_nacimiento: opcional(10).refine((v) => !v || /^\d{4}-\d{2}-\d{2}$/.test(v), 'Fecha de nacimiento inválida.'),
   origen_datos: z.string().optional().transform((v) => {
@@ -239,6 +247,33 @@ export async function corregirDatosIniciales(expedienteId: string, titularId: st
  * Cónyuge o conviviente cargado en la pantalla de apertura (casilleros "c_"): se guarda como persona con rol
  * cónyuge del solicitante 1, con las mismas reglas que en Personas. Sin apellido no se guarda nada.
  */
+/** Personas del grupo familiar escritas en la pantalla de apertura (casilleros "f<n>_"), ya validadas. */
+function familiaresDelFormulario(formData: FormData, otrosDni: (string | null | undefined)[]): { error?: string; personas: FormData[] } {
+  const personas: FormData[] = []
+  const vistos = new Set(otrosDni.map((x) => soloNumeros(x ?? '')).filter(Boolean))
+  for (let i = 1; i <= 10; i++) {
+    const g = (k: string) => String(formData.get(`f${i}_${k}`) ?? '').trim()
+    const apellido = g('apellido')
+    const resto = ['nombre', 'dni', 'edad', 'vinculo', 'ocupacion'].some((k) => g(k))
+    if (!apellido && !resto) continue
+    const quien = `Grupo familiar, persona ${i}`
+    if (!apellido) return { error: `${quien}: falta el apellido.`, personas }
+    const p = new FormData()
+    p.set('rol', 'grupo_familiar')
+    p.set('solicitante_numero', '1')
+    for (const k of ['apellido', 'nombre', 'dni', 'vinculo', 'ocupacion']) p.set(k, g(k))
+    p.set('edad_declarada', g('edad'))
+    const r = esquemaPersona.safeParse(Object.fromEntries(p))
+    if (!r.success) return { error: `${quien}: ${mensajeValidacion(r.error)}`, personas }
+    if (r.data.dni) {
+      if (vistos.has(r.data.dni)) return { error: `${quien}: el DNI ${r.data.dni} ya está cargado en otra persona de este expediente.`, personas }
+      vistos.add(r.data.dni)
+    }
+    personas.push(p)
+  }
+  return { personas }
+}
+
 async function guardarConyuge(expedienteId: string, formData: FormData): Promise<{ id?: string; error?: string }> {
   const estadoCivil = String(formData.get('estado_civil') ?? '')
   const apellido = String(formData.get('c_apellido') ?? '').trim()
