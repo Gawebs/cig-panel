@@ -8,6 +8,7 @@ import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 import { createClient } from '@/lib/supabase/server'
 import { obtenerContexto, tieneRol } from '@/lib/sesion'
+import type { AperturaCampo } from '@/lib/campo/almacen'
 
 z.config(z.locales.es())
 
@@ -437,4 +438,55 @@ export async function guardarDatosCatastro(expedienteId: string, _prev: Resultad
   }
   revalidatePath(`/expedientes/${expedienteId}`)
   return { ok: `Guardado.${aviso}` }
+}
+
+/**
+ * Abre el expediente que se cargó en el celular (aplicación de relevamiento), con las mismas reglas que la pantalla
+ * de la computadora. Si la subida se cortó después de crearlo, no lo crea de nuevo: lo encuentra por la marca
+ * `apertura_celular` que queda en el titular.
+ */
+export async function abrirExpedienteDesdeCampo(a: AperturaCampo): Promise<{ error?: string; id?: string; numero?: string; titularId?: string; conyugeId?: string }> {
+  const ctx = await obtenerContexto()
+  if (!ctx.municipio || ctx.municipio.id !== a.municipioId) return { error: 'El expediente es de otro municipio: entrá con ese municipio elegido.' }
+  if (!tieneRol(ctx, 'armado', 'subdireccion', 'direccion')) return { error: 'Tu usuario no puede abrir expedientes. Pedile a la oficina que te habilite.' }
+  if (!/^[0-9a-f-]{36}$/i.test(a.id)) return { error: 'Datos inválidos.' }
+
+  const supabase = await createClient()
+  const yaAbierto = async () => {
+    const { data } = await supabase
+      .from('case_people')
+      .select('id, case_file_id, case_files!inner(municipality_id, numero_interno)')
+      .eq('rol', 'solicitante')
+      .eq('origen_datos->>apertura_celular', a.id)
+      .limit(1)
+    const fila = data?.[0]
+    if (!fila) return null
+    const { data: cony } = await supabase.from('case_people').select('id').eq('case_file_id', fila.case_file_id).eq('rol', 'conyuge').limit(1)
+    const exp = fila.case_files as unknown as { numero_interno: string }
+    return { id: fila.case_file_id as string, numero: exp.numero_interno, titularId: fila.id as string, conyugeId: (cony?.[0]?.id as string | undefined) ?? undefined }
+  }
+  const previo = await yaAbierto()
+  if (previo) return previo
+
+  const f = new FormData()
+  const t = a.titular
+  f.set('ley', a.ley)
+  for (const [k, v] of Object.entries({ apellido: t.apellido, nombre: t.nombre, dni: t.dni, estado_civil: t.estado_civil, cuil: t.cuil, telefono: t.telefono, ciudad: t.ciudad, sexo: t.sexo, fecha_nacimiento: t.fecha_nacimiento, domicilio: t.domicilio })) f.set(k, v ?? '')
+  f.set('origen_datos', JSON.stringify({ ...t.origen, apertura_celular: a.id }))
+  f.set('padron', a.padron)
+  f.set('padron_confirmacion', a.padron)
+  if (t.domicilio) f.set('domicilio_inmueble', t.domicilio)
+  if (a.conyuge) {
+    const c = a.conyuge
+    for (const [k, v] of Object.entries({ apellido: c.apellido, nombre: c.nombre, dni: c.dni, cuil: c.cuil, telefono: c.telefono, sexo: c.sexo, fecha_nacimiento: c.fecha_nacimiento })) f.set(`c_${k}`, v ?? '')
+    f.set('c_origen_datos', JSON.stringify(c.origen))
+  }
+  a.familia.slice(0, 10).forEach((p, i) => {
+    for (const [k, v] of Object.entries(p)) f.set(`f${i + 1}_${k}`, v ?? '')
+  })
+
+  const r = await abrirExpediente(undefined, f)
+  if (!r?.ok || !r.id) return { error: r?.error ?? 'No se pudo abrir el expediente.' }
+  const [id, titularId, , conyugeId, numero] = r.id.split('|')
+  return { id, numero, titularId, conyugeId: conyugeId || undefined }
 }

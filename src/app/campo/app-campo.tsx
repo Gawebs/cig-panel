@@ -4,15 +4,18 @@ import { textoError } from '@/lib/errores'
 import { useCallback, useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import {
-  borrarRelevamiento,
+  borrarRelevamiento, expedienteDeApertura, idReal, listarAperturas,
   estaPendiente, guardarExpedientes, listarExpedientes, listarRelevamientos, pedirAlmacenamientoPersistente,
-  type ExpedienteCampo, type RelevamientoCampo,
+  type AperturaCampo, type ExpedienteCampo, type RelevamientoCampo,
 } from '@/lib/campo/almacen'
 import { sincronizarPendientes } from '@/lib/campo/sincronizar'
 import { Relevamiento } from './relevamiento'
+import { nombrePropio } from '@/lib/ortografia'
+import { NuevoExpedienteCampo, guardarConfigCampo, leerConfigCampo, type ConfigCampo } from './nuevo'
 
 const LEYES: Record<string, string> = { ley_pierri: 'Pierri', ley_5670: 'La Milagrosa', ley_8162: 'Menem' }
 const ROLES_CAMPO = ['relevamiento', 'armado', 'subdireccion', 'direccion']
+const ROLES_APERTURA = ['armado', 'subdireccion', 'direccion']
 const ESTADOS_EDITABLES = ['en_armado', 'devuelto', 'listo_para_revisar', 'observado']
 
 function useEnLinea() {
@@ -38,6 +41,18 @@ async function traerExpedientes(): Promise<{ lista?: ExpedienteCampo[]; error?: 
   const { data: membresias } = await supabase.from('memberships').select('municipality_id, roles').eq('user_id', usuario.user.id)
   const municipios = (membresias ?? []).filter((m) => (m.roles as string[]).some((r) => ROLES_CAMPO.includes(r))).map((m) => m.municipality_id)
   if (!municipios.length) return { error: 'Tu usuario no tiene permiso para relevar.' }
+  // Leyes del municipio y permiso para abrir expedientes: se guardan para poder abrir sin señal.
+  const principal = (membresias ?? []).find((m) => m.municipality_id === municipios[0])
+  const { data: marcos } = await supabase
+    .from('municipality_frameworks')
+    .select('legal_frameworks(id, nombre_corto, config)')
+    .eq('municipality_id', municipios[0])
+    .eq('activo', true)
+  const leyes = (marcos ?? []).map((m) => {
+    const l = m.legal_frameworks as unknown as { id: string; nombre_corto: string; config: { grupo_familiar?: boolean } }
+    return { id: l.id, nombre: l.nombre_corto, grupoFamiliar: Boolean(l.config?.grupo_familiar) }
+  }).sort((a, b) => (a.id === 'ley_pierri' ? -1 : b.id === 'ley_pierri' ? 1 : a.nombre.localeCompare(b.nombre)))
+  if (leyes.length) guardarConfigCampo({ municipioId: municipios[0], puedeAbrir: ((principal?.roles ?? []) as string[]).some((r) => ROLES_APERTURA.includes(r)), leyes })
   const { data, error } = await supabase
     .from('case_files')
     .select('id, municipality_id, numero_interno, framework_id, domicilio_inmueble, assigned_to, neighborhoods(nombre), case_people(id, rol, solicitante_numero, apellido, nombre), field_surveys(id)')
@@ -86,28 +101,38 @@ export function AppCampo() {
   const [sinSesion, setSinSesion] = useState(false)
   const [subiendo, setSubiendo] = useState(false)
   const [cargado, setCargado] = useState(false)
+  const [aperturas, setAperturas] = useState<AperturaCampo[]>([])
+  const [config, setConfig] = useState<ConfigCampo | null>(null)
+  const [creando, setCreando] = useState(false)
 
   const recargarLocal = useCallback(async () => {
-    const [e, r] = await Promise.all([listarExpedientes(), listarRelevamientos()])
-    setExpedientes(e)
+    const [e, r, a] = await Promise.all([listarExpedientes(), listarRelevamientos(), listarAperturas()])
+    // Los abiertos en el celular (todavía sin número) van primero.
+    setExpedientes([...a.sort((x, y) => y.creado - x.creado).map(expedienteDeApertura), ...e.filter((x) => !a.some((ap) => ap.expedienteId === x.id))])
     setRelevamientos(r)
+    setAperturas(a)
+    setConfig(leerConfigCampo())
     setCargado(true)
   }, [])
 
   const sincronizar = useCallback(async () => {
     if (!navigator.onLine) return
     const pendientes = (await listarRelevamientos()).filter(estaPendiente)
-    if (!pendientes.length) return
+    const nuevos = await listarAperturas()
+    if (!pendientes.length && !nuevos.length) return
     setSubiendo(true)
-    setAviso({ tipo: 'info', texto: `Subiendo ${pendientes.length === 1 ? 'un relevamiento' : `${pendientes.length} relevamientos`}…` })
+    setAviso({ tipo: 'info', texto: nuevos.length ? 'Abriendo en el sistema los expedientes nuevos…' : `Subiendo ${pendientes.length === 1 ? 'un relevamiento' : `${pendientes.length} relevamientos`}…` })
     try {
       const nums = Object.fromEntries((await listarExpedientes()).map((e) => [e.id, e.numero]))
-      const { subidos, errores, sinConexion, borrados: deBorrados } = await sincronizarPendientes(nums)
+      const { subidos, errores, sinConexion, borrados: deBorrados, abiertos } = await sincronizarPendientes(nums)
       setBorrados(deBorrados)
-      if (sinConexion) setAviso({ tipo: 'info', texto: 'No hay conexión con el servidor. Lo relevado queda guardado en el celular y se sube cuando vuelva la señal.' })
-      else if (errores.length) setAviso({ tipo: 'error', texto: errores.join(' · ') })
-      else if (subidos) setAviso({ tipo: 'ok', texto: subidos === 1 ? 'Relevamiento subido al expediente.' : `${subidos} relevamientos subidos.` })
+      const textoAbiertos = abiertos.length ? `${abiertos.length === 1 ? 'Expediente abierto en el sistema' : 'Expedientes abiertos en el sistema'}: ${abiertos.join(', ')}. ` : ''
+      if (sinConexion) setAviso({ tipo: 'info', texto: `${textoAbiertos}No hay conexión con el servidor. Lo cargado queda guardado en el celular y se sube cuando vuelva la señal.` })
+      else if (errores.length) setAviso({ tipo: 'error', texto: textoAbiertos + errores.join(' · ') })
+      else if (subidos || abiertos.length) setAviso({ tipo: 'ok', texto: textoAbiertos + (subidos ? (subidos === 1 ? 'Relevamiento subido al expediente.' : `${subidos} relevamientos subidos.`) : '') })
       else setAviso(null)
+      // Los recién abiertos ya tienen número: se trae la lista del sistema.
+      if (abiertos.length) await traerExpedientes().catch(() => null)
     } finally {
       setSubiendo(false)
       await recargarLocal()
@@ -147,11 +172,13 @@ export function AppCampo() {
     const url = id ? `/campo?e=${id}` : '/campo'
     window.history.pushState(null, '', url)
     setElegido(id)
+    setCreando(false)
     window.scrollTo(0, 0)
   }
 
-  const pendientes = relevamientos.filter(estaPendiente).length
-  const expediente = expedientes.find((e) => e.id === elegido)
+  const pendientes = relevamientos.filter(estaPendiente).length + aperturas.length
+  // Un expediente abierto en el celular cambia de id al crearse en el sistema: se sigue mostrando el mismo.
+  const expediente = expedientes.find((e) => e.id === elegido) ?? (elegido ? expedientes.find((e) => e.id === idReal(elegido)) : undefined)
 
   const filtrados = expedientes
     .filter((e) => {
@@ -164,12 +191,12 @@ export function AppCampo() {
     <div className="flex min-h-dvh flex-col">
       <header className="degrade sticky top-0 z-20 text-white shadow">
         <div className="mx-auto flex max-w-2xl items-center gap-3 px-4 py-3">
-          {expediente ? (
+          {expediente || creando ? (
             <button onClick={() => abrir(null)} className="-ml-2 rounded-md px-2 py-1 text-2xl leading-none hover:bg-white/15" aria-label="Volver a la lista">‹</button>
           ) : null}
           <div className="min-w-0 flex-1">
             <p className="text-xs uppercase tracking-wider opacity-85">Relevamiento</p>
-            <p className="truncate font-titulo text-lg leading-tight">{expediente ? `${expediente.numero} · ${expediente.titular}` : 'Expedientes para visitar'}</p>
+            <p className="truncate font-titulo text-lg leading-tight">{creando ? 'Nuevo expediente' : expediente ? `${expediente.numero} · ${expediente.titular}` : 'Expedientes para visitar'}</p>
           </div>
           <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${enLinea ? 'bg-white/20' : 'bg-black/30'}`}>
             {enLinea ? 'Con señal' : 'Sin señal'}
@@ -231,10 +258,26 @@ export function AppCampo() {
           </p>
         )}
 
-        {expediente ? (
-          <Relevamiento key={expediente.id} expediente={expediente} enLinea={enLinea} alGuardar={recargarLocal} alTerminar={() => { abrir(null); sincronizar() }} />
+        {creando && config ? (
+          <NuevoExpedienteCampo
+            config={config}
+            alCancelar={() => abrir(null)}
+            alGuardar={async (a, relevarAhora) => {
+              await recargarLocal()
+              abrir(relevarAhora ? a.id : null)
+              setAviso({ tipo: 'ok', texto: `Expediente de ${nombrePropio(a.titular.apellido)} guardado en el celular. ${navigator.onLine ? 'Se está abriendo en el sistema.' : 'Se abre en el sistema cuando haya señal.'}` })
+              sincronizar()
+            }}
+          />
+        ) : expediente ? (
+          <Relevamiento key={elegido ?? expediente.id} expediente={expediente} enLinea={enLinea} alGuardar={recargarLocal} alTerminar={() => { abrir(null); sincronizar() }} />
         ) : (
           <>
+            {config?.puedeAbrir && (
+              <button type="button" onClick={() => { setCreando(true); window.scrollTo(0, 0) }} className="boton-principal mb-3 w-full">
+                + Nuevo expediente
+              </button>
+            )}
             <input
               type="search"
               value={busqueda}
@@ -261,7 +304,7 @@ export function AppCampo() {
                         <div className="min-w-0 flex-1">
                           <p className="font-semibold">{e.titular}</p>
                           <p className="text-sm text-tenue">{[e.domicilio, e.barrio].filter(Boolean).join(' · ') || 'Sin domicilio cargado'}</p>
-                          <p className="mt-1 text-xs text-tenue">{e.numero} · {LEYES[e.ley] ?? e.ley}{e.asignadoAMi ? ' · Asignado a vos' : ''}</p>
+                          <p className="mt-1 text-xs text-tenue">{e.numero} · {LEYES[e.ley] ?? e.ley}{e.provisorio ? ' · Abierto en este celular, sin subir' : e.asignadoAMi ? ' · Asignado a vos' : ''}</p>
                         </div>
                         {rel && (
                           <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${rel.estado === 'completo' ? 'bg-ok-suave text-ok' : 'bg-aviso-suave text-aviso'}`}>

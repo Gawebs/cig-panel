@@ -20,6 +20,52 @@ export interface ExpedienteCampo {
   asignadoAMi: boolean
   /** Si el relevamiento ya se empezó (en este u otro equipo), su id. */
   relevamientoId: string | null
+  /** Abierto en este celular y todavía no creado en el sistema (el id es provisorio). */
+  provisorio?: boolean
+}
+
+export interface PersonaApertura {
+  apellido: string
+  nombre: string
+  dni: string
+  cuil: string
+  sexo: string
+  fecha_nacimiento: string
+  telefono: string
+  origen: Record<string, string>
+}
+
+export interface FamiliarApertura {
+  apellido: string
+  nombre: string
+  dni: string
+  edad: string
+  vinculo: string
+  ocupacion: string
+}
+
+/**
+ * Expediente abierto desde el celular. Queda guardado acá y se crea en el sistema al haber señal.
+ * El id es provisorio (también es la marca para no crearlo dos veces si la subida se corta a mitad).
+ */
+export interface AperturaCampo {
+  id: string
+  municipioId: string
+  ley: string
+  titular: PersonaApertura & { domicilio: string; ciudad: string; estado_civil: string }
+  conyuge: PersonaApertura | null
+  familia: FamiliarApertura[]
+  padron: string
+  /** Fotos del DNI guardadas en el celular (ids en el almacén de archivos). */
+  fotosTitular: string[]
+  fotosConyuge: string[]
+  creado: number
+  /** Ya creado en el sistema: id y número reales. */
+  expedienteId?: string
+  numero?: string
+  titularId?: string
+  conyugeId?: string
+  fotosSubidas?: { titular?: boolean; conyuge?: boolean }
 }
 
 export interface RespuestaCampo {
@@ -65,7 +111,7 @@ export interface ArchivoCampo {
 }
 
 const NOMBRE = 'cig-campo'
-const VERSION = 1
+const VERSION = 2
 
 let conexion: Promise<IDBDatabase> | null = null
 
@@ -79,6 +125,7 @@ function abrir(): Promise<IDBDatabase> {
         db.createObjectStore('relevamientos', { keyPath: 'id' }).createIndex('expediente', 'expedienteId', { unique: true })
       }
       if (!db.objectStoreNames.contains('archivos')) db.createObjectStore('archivos', { keyPath: 'id' })
+      if (!db.objectStoreNames.contains('aperturas')) db.createObjectStore('aperturas', { keyPath: 'id' })
     }
     pedido.onsuccess = () => resolver(pedido.result)
     pedido.onerror = () => {
@@ -122,6 +169,52 @@ export async function obtenerExpediente(id: string): Promise<ExpedienteCampo | u
   return promesa((await almacen('expedientes')).get(id))
 }
 
+// ───────── Expedientes abiertos en el celular ─────────
+
+export async function guardarApertura(a: AperturaCampo): Promise<void> {
+  await promesa((await almacen('aperturas', 'readwrite')).put(a))
+}
+
+export async function listarAperturas(): Promise<AperturaCampo[]> {
+  return promesa((await almacen('aperturas')).getAll())
+}
+
+export async function borrarApertura(id: string): Promise<void> {
+  const a = await promesa<AperturaCampo | undefined>((await almacen('aperturas')).get(id))
+  if (!a) return
+  for (const f of [...a.fotosTitular, ...a.fotosConyuge]) await promesa((await almacen('archivos', 'readwrite')).delete(f))
+  await promesa((await almacen('aperturas', 'readwrite')).delete(id))
+}
+
+/** Cómo se ve en la lista un expediente abierto en el celular que todavía no se creó en el sistema. */
+export function expedienteDeApertura(a: AperturaCampo): ExpedienteCampo {
+  return {
+    id: a.id, municipioId: a.municipioId, numero: 'Sin número todavía', ley: a.ley,
+    titular: `${a.titular.apellido}, ${a.titular.nombre}`.replace(/, $/, ''), titularId: null,
+    domicilio: a.titular.domicilio || null, barrio: null, asignadoAMi: true, relevamientoId: null, provisorio: true,
+  }
+}
+
+// Id provisorio (del celular) → id real del expediente ya creado. Queda anotado para que una pantalla que todavía
+// tiene abierto el provisorio siga guardando en el expediente real (y no arme un relevamiento aparte).
+const CLAVE_IDS = 'cig-campo-ids'
+
+function mapaIds(): Record<string, string> {
+  try { return JSON.parse(localStorage.getItem(CLAVE_IDS) ?? '{}') as Record<string, string> } catch { return {} }
+}
+
+export function idReal(id: string): string {
+  return mapaIds()[id] ?? id
+}
+
+/** El relevamiento empezado con el id provisorio pasa al expediente ya creado en el sistema. */
+export async function pasarRelevamientoAExpediente(provisorio: string, real: string): Promise<void> {
+  try { localStorage.setItem(CLAVE_IDS, JSON.stringify({ ...mapaIds(), [provisorio]: real })) } catch { /* sin almacenamiento */ }
+  const r = await promesa<RelevamientoCampo | undefined>((await almacen('relevamientos')).index('expediente').get(provisorio))
+  if (!r) return
+  await promesa((await almacen('relevamientos', 'readwrite')).put({ ...r, expedienteId: real }))
+}
+
 // ───────── Relevamientos ─────────
 
 const creando = new Map<string, Promise<RelevamientoCampo>>()
@@ -137,11 +230,12 @@ export function relevamientoDe(expediente: ExpedienteCampo): Promise<Relevamient
 }
 
 async function obtenerOCrear(expediente: ExpedienteCampo): Promise<RelevamientoCampo> {
-  const existente = await promesa<RelevamientoCampo | undefined>((await almacen('relevamientos')).index('expediente').get(expediente.id))
+  const expedienteId = idReal(expediente.id)
+  const existente = await promesa<RelevamientoCampo | undefined>((await almacen('relevamientos')).index('expediente').get(expedienteId))
   if (existente) return existente
   const nuevo: RelevamientoCampo = {
     id: expediente.relevamientoId ?? crypto.randomUUID(),
-    expedienteId: expediente.id,
+    expedienteId,
     municipioId: expediente.municipioId,
     ley: expediente.ley,
     estado: 'en_curso',
@@ -164,7 +258,7 @@ export async function leerRelevamiento(id: string): Promise<RelevamientoCampo | 
 }
 
 export async function guardarRelevamiento(r: RelevamientoCampo): Promise<RelevamientoCampo> {
-  const copia = { ...r, actualizado: Date.now() }
+  const copia = { ...r, expedienteId: idReal(r.expedienteId), actualizado: Date.now() }
   await promesa((await almacen('relevamientos', 'readwrite')).put(copia))
   return copia
 }

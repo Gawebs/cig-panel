@@ -3,9 +3,11 @@
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
 import { quitarDocumentoPorRuta } from '@/actions/documentos'
 import { expedienteExiste, guardarRelevamiento } from '@/actions/relevamiento'
+import { abrirExpedienteDesdeCampo } from '@/actions/expedientes'
+import { nombrePropio } from '@/lib/ortografia'
 import { createClient } from '@/lib/supabase/client'
 import { subirDocumento } from '@/lib/subida'
-import { recordarSubidos,
+import { recordarSubidos, borrarApertura, guardarApertura, listarAperturas, pasarRelevamientoAExpediente, type AperturaCampo,
   borrarArchivo, estaPendiente, leerArchivo, listarRelevamientos, marcarSincronizado,
   type ClaveFoto, type RelevamientoCampo,
 } from './almacen'
@@ -151,7 +153,36 @@ function esFaltaDeConexion(e: unknown) {
   return /failed to fetch|networkerror|load failed|network request failed|fetch failed/i.test(m)
 }
 
-type ResultadoPendientes = { subidos: number; errores: string[]; sinConexion: boolean; borrados: string[] }
+type ResultadoPendientes = { subidos: number; errores: string[]; sinConexion: boolean; borrados: string[]; abiertos: string[] }
+
+/**
+ * Crea en el sistema un expediente abierto en el celular: primero el expediente (sin duplicarlo si se reintenta),
+ * después las fotos del DNI de cada persona y, al final, el relevamiento empezado pasa al expediente real.
+ */
+async function subirApertura(a: AperturaCampo): Promise<{ ok: boolean; mensaje: string; numero?: string; id?: string }> {
+  const supabase = createClient()
+  const { data: sesion } = await supabase.auth.getSession()
+  if (!sesion.session) return { ok: false, mensaje: 'La sesión venció. Volvé a ingresar con tu usuario para subir el expediente.' }
+  let actual = a
+  if (!actual.expedienteId) {
+    const r = await abrirExpedienteDesdeCampo(a)
+    if (r.error || !r.id) return { ok: false, mensaje: r.error ?? 'No se pudo abrir el expediente.' }
+    actual = { ...actual, expedienteId: r.id, numero: r.numero, titularId: r.titularId, conyugeId: r.conyugeId }
+    await guardarApertura(actual)
+  }
+  const subir = async (quien: 'titular' | 'conyuge', ids: string[], personaId?: string) => {
+    if (!ids.length || !personaId || actual.fotosSubidas?.[quien]) return
+    const paginas = (await Promise.all(ids.map(leerArchivo))).filter(Boolean).map((b, i) => new File([b!], `dni-${i + 1}.jpg`, { type: b!.type || 'image/jpeg' }))
+    if (paginas.length) await subirDocumento({ expedienteId: actual.expedienteId!, municipioId: actual.municipioId, paso: 1, requisito: 'dni', personaId, paginas })
+    actual = { ...actual, fotosSubidas: { ...actual.fotosSubidas, [quien]: true } }
+    await guardarApertura(actual)
+  }
+  await subir('titular', actual.fotosTitular, actual.titularId)
+  await subir('conyuge', actual.fotosConyuge, actual.conyugeId)
+  await pasarRelevamientoAExpediente(actual.id, actual.expedienteId!)
+  await borrarApertura(actual.id)
+  return { ok: true, mensaje: 'Expediente abierto.', numero: actual.numero, id: actual.expedienteId }
+}
 let enCurso: Promise<ResultadoPendientes> | null = null
 
 /**
@@ -164,11 +195,28 @@ export function sincronizarPendientes(numeros: Record<string, string>): Promise<
 }
 
 async function subirPendientes(numeros: Record<string, string>): Promise<ResultadoPendientes> {
-  const lista = (await listarRelevamientos()).filter(estaPendiente)
   const errores: string[] = []
   const borrados: string[] = []
+  const abiertos: string[] = []
   let subidos = 0
+  // Primero los expedientes abiertos en el celular: sus relevamientos necesitan el expediente real.
+  for (const a of await listarAperturas()) {
+    const nombre = nombrePropio(`${a.titular.apellido} ${a.titular.nombre}`.trim())
+    try {
+      const res = await subirApertura(a)
+      if (res.ok) {
+        abiertos.push(`${res.numero ?? ''} (${nombre})`.trim())
+        if (res.id && res.numero) numeros = { ...numeros, [res.id]: res.numero }
+      } else errores.push(`Expediente nuevo de ${nombre}: ${res.mensaje}`)
+    } catch (e) {
+      if (esFaltaDeConexion(e)) return { subidos, errores, sinConexion: true, borrados, abiertos }
+      errores.push(`Expediente nuevo de ${nombre}: ${e instanceof Error ? e.message : 'error al subir'}`)
+    }
+  }
+  const lista = (await listarRelevamientos()).filter(estaPendiente)
+  const provisorios = new Set((await listarAperturas()).map((a) => a.id))
   for (const r of lista) {
+    if (provisorios.has(r.expedienteId)) continue
     try {
       const res = await sincronizarRelevamiento(r, numeros[r.expedienteId] ?? '')
       if (res.ok) subidos++
@@ -176,9 +224,9 @@ async function subirPendientes(numeros: Record<string, string>): Promise<Resulta
       else errores.push(`${numeros[r.expedienteId] ?? `Expediente (código ${r.expedienteId.slice(0, 8)})`}: ${res.mensaje}`)
     } catch (e) {
       // Sin conexión no es un error: queda guardado y se sube en el próximo intento.
-      if (esFaltaDeConexion(e)) return { subidos, errores, sinConexion: true, borrados }
+      if (esFaltaDeConexion(e)) return { subidos, errores, sinConexion: true, borrados, abiertos }
       errores.push(`${numeros[r.expedienteId] ?? `Expediente (código ${r.expedienteId.slice(0, 8)})`}: ${e instanceof Error ? e.message : 'error al subir'}`)
     }
   }
-  return { subidos, errores, sinConexion: false, borrados }
+  return { subidos, errores, sinConexion: false, borrados, abiertos }
 }
