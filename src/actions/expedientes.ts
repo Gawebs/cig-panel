@@ -9,6 +9,7 @@ import { z } from 'zod'
 import { createClient } from '@/lib/supabase/server'
 import { obtenerContexto, tieneRol } from '@/lib/sesion'
 import type { AperturaCampo } from '@/lib/campo/almacen'
+import { fusionar, leerAntes, type Valor } from '@/lib/fusion'
 
 z.config(z.locales.es())
 
@@ -293,13 +294,44 @@ async function guardarConyuge(expedienteId: string, formData: FormData): Promise
   return r?.error ? { error: r.error } : { id: r?.id }
 }
 
+const NOMBRE_CAMPO: Record<string, string> = {
+  apellido: 'apellido', nombre: 'nombre', dni: 'DNI', cuil: 'CUIL', telefono: 'teléfono', correo: 'correo', domicilio: 'domicilio',
+  ciudad: 'ciudad', estado_civil: 'estado civil', vinculo: 'vínculo', ocupacion: 'ocupación', edad_declarada: 'edad', solicitante_numero: 'número de solicitante',
+  padron: 'padrón', padron_2: 'segundo padrón', neighborhood_id: 'barrio', locality_id: 'localidad', manzana: 'manzana', lote: 'lote',
+  coordenadas: 'coordenadas', notas: 'notas', domicilio_inmueble: 'domicilio del inmueble',
+}
+
+/** Aviso cuando otra persona cambió el mismo dato mientras se editaba (ver `fusionar`). */
+function avisoConflicto(conflictos: { campo: string; actual: Valor }[]): string {
+  const lista = conflictos.map((c) => `${NOMBRE_CAMPO[c.campo] ?? c.campo} (ahora dice “${c.actual ?? ''}”)`).join(', ')
+  return `Mientras lo editabas, otra persona cambió: ${lista}. No se guardó nada. Revisá y, si lo tuyo es lo correcto, tocá Guardar de nuevo.`
+}
+
+/** Vuelve a la pantalla con lo escrito y con lo que hay hoy en la base como nuevo punto de partida. */
+function conConflicto(formData: FormData, conflictos: { campo: string; actual: Valor }[], actual: Record<string, Valor>): Resultado {
+  const r = conValores(formData, avisoConflicto(conflictos))
+  return { ...r, valores: { ...r?.valores, _antes: JSON.stringify(actual) } }
+}
+
 export async function guardarPersona(expedienteId: string, _prev: Resultado, formData: FormData): Promise<Resultado> {
   await obtenerContexto()
   const datos = esquemaPersona.safeParse(Object.fromEntries(formData))
   if (!datos.success) return conValores(formData, mensajeValidacion(datos.error))
-  const { id, origen_datos, ...campos } = datos.data
+  const { id, origen_datos, ...todos } = datos.data
+  let campos = todos
 
   const supabase = await createClient()
+
+  // Si otra persona cambió esta ficha mientras se editaba: se guarda solo lo que se tocó acá, sin pisar lo del otro.
+  const antes = leerAntes(formData)
+  if (id && antes) {
+    const { data: actual } = await supabase.from('case_people').select('*').eq('id', id).eq('case_file_id', expedienteId).maybeSingle()
+    if (actual) {
+      const { cambios, conflictos } = fusionar(todos as Record<string, Valor>, antes, actual as Record<string, Valor>)
+      if (conflictos.length) return conConflicto(formData, conflictos, actual as Record<string, Valor>)
+      campos = cambios as typeof todos
+    }
+  }
 
   // El mismo DNI no puede estar dos veces en el expediente; en otro expediente, se avisa.
   let avisoDuplicado = ''
@@ -331,6 +363,8 @@ export async function guardarPersona(expedienteId: string, _prev: Resultado, for
       : undefined
     fila = { ...campos, origen_datos: { ...(previo ?? {}), ...origen_datos } }
   }
+  // Nada nuevo para guardar (lo único distinto lo había cambiado otra persona y se respetó).
+  if (id && !Object.values(fila).some((v) => v !== undefined)) return { ok: 'Guardado. No había cambios tuyos para guardar.', id }
   const consulta = id
     ? supabase.from('case_people').update(fila).eq('id', id).eq('case_file_id', expedienteId).select('id')
     : supabase.from('case_people').insert({ ...fila, case_file_id: expedienteId }).select('id')
@@ -378,9 +412,21 @@ export async function guardarInmueble(expedienteId: string, _prev: Resultado, fo
   const datos = esquemaInmueble.safeParse(Object.fromEntries(formData))
   if (!datos.success) return conValores(formData, mensajeValidacion(datos.error))
   const supabase = await createClient()
-  const cambios = { ...datos.data }
+  let cambios = { ...datos.data }
+  // Si otra persona cambió el inmueble mientras se editaba: se guarda solo lo que se tocó acá.
+  const antes = leerAntes(formData)
+  if (antes) {
+    const { data: actual } = await supabase.from('case_files').select(Object.keys(cambios).join(', ')).eq('id', expedienteId).maybeSingle()
+    if (actual) {
+      const fila = actual as unknown as Record<string, Valor>
+      const r = fusionar(cambios as Record<string, Valor>, antes, fila)
+      if (r.conflictos.length) return conConflicto(formData, r.conflictos, fila)
+      cambios = r.cambios as typeof cambios
+      if (!Object.keys(cambios).length) return { ok: 'Guardado.' }
+    }
+  }
   // Sin localidad elegida: la del barrio; si el municipio tiene una sola, esa.
-  if (!cambios.locality_id) {
+  if (('locality_id' in cambios || 'neighborhood_id' in cambios) && !cambios.locality_id) {
     if (cambios.neighborhood_id) {
       const { data: barrio } = await supabase.from('neighborhoods').select('locality_id').eq('id', cambios.neighborhood_id).maybeSingle()
       cambios.locality_id = barrio?.locality_id ?? null

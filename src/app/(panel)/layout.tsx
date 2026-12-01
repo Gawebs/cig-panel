@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { elegirMunicipio, salir } from '@/actions/sesion'
 import { obtenerContexto } from '@/lib/sesion'
 import { ROLES } from '@/lib/textos'
+import { Novedades } from '@/components/novedades'
 
 export default async function PanelLayout({ children }: { children: React.ReactNode }) {
   const ctx = await obtenerContexto()
@@ -45,6 +46,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
             {ctx.roles.some((r) => ['relevamiento', 'armado', 'subdireccion', 'direccion'].includes(r)) && (
               <a href="/campo" className="rounded-md px-3 py-2 hover:bg-white/15">Relevamiento</a>
             )}
+            <Novedades />
             {ctx.municipios.length > 1 && (
               <form action={elegirMunicipio} className="flex items-center gap-1">
                 <select name="municipio" defaultValue={ctx.municipio.id} aria-label="Municipio" className="rounded-md bg-white/15 px-2 py-2 text-white">

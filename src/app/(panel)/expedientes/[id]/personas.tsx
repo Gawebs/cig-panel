@@ -88,6 +88,8 @@ function FormPersona({ expedienteId, municipioId, persona, onListo }: { expedien
   return (
     <form ref={formRef} action={accion} className="grid gap-3 rounded-lg border border-azul bg-azul-suave/40 p-4">
       <input type="hidden" name="id" value={p.id ?? ''} />
+      {/* Lo que había al abrir: si otra persona cambia algo mientras tanto, no se pisa (ver lib/fusion.ts). */}
+      {persona.id && <input type="hidden" name="_antes" value={(estado?.valores as Record<string, string> | undefined)?._antes ?? JSON.stringify(persona)} />}
       <input type="hidden" name="rol" value={p.rol} />
       <input type="hidden" name="sexo" value={ocultos.sexo} />
       <input type="hidden" name="fecha_nacimiento" value={ocultos.fecha_nacimiento} />

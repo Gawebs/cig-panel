@@ -28,6 +28,8 @@ export function FormInmueble({ expedienteId, editable, barrios, localidades, val
     <section className="tarjeta p-5">
       <h2 className="text-lg">Inmueble</h2>
       <form action={accion} className="mt-3 grid gap-3">
+        {/* Lo que había al abrir: si otra persona cambia algo mientras tanto, no se pisa (ver lib/fusion.ts). */}
+        <input type="hidden" name="_antes" value={(estado?.valores as Record<string, string> | undefined)?._antes ?? JSON.stringify(valores)} />
         <fieldset disabled={!editable} className="grid gap-3">
           {/* Domicilio y localidad se cargan en el paso 1 (son los del titular): acá solo se muestran. */}
           <input type="hidden" name="domicilio_inmueble" value={v.domicilio_inmueble ?? ''} />
