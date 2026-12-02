@@ -86,8 +86,10 @@ export function Relevamiento(props: { expediente: ExpedienteCampo; enLinea: bool
 
   const anterior = SECCIONES[SECCIONES.findIndex((s) => s.id === seccion) - 1]
 
-  const totalPreguntas = cuestionario(r.ley, r.familiares).length
-  const respondidas = Object.values(r.respuestas).filter((x) => x.texto || x.audioId).length
+  // Solo cuentan las preguntas vigentes (puede haber respuestas viejas a preguntas que ya no se hacen).
+  const preguntas = cuestionario(r.ley, r.familiares)
+  const totalPreguntas = preguntas.length
+  const respondidas = preguntas.filter((p) => r.respuestas[p.clave]?.texto || r.respuestas[p.clave]?.audioId).length
   const fotos = FOTOS.filter((f) => r.fotos[f.clave]).length
   const hecho: Record<Seccion, boolean> = {
     ubicacion: Boolean(r.gps),

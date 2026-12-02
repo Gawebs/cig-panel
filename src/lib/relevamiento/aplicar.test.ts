@@ -20,8 +20,8 @@ describe('planDeAplicacion', () => {
     })
     expect(plan.titular).toMatchObject({ ocupacion: 'Ama de casa', telefono: '3815551234' })
     expect(plan.titular.origen_datos).toEqual({ ocupacion: 'voz', telefono: 'voz' })
-    expect(plan.expediente).toEqual({ fecha_inicio_posesion: '2005-03-01', origen_posesion: 'otro', origen_posesion_detalle: 'Me la dejó mi abuela' })
-    expect(plan.respuestas['casa.desde'].aplicado).toBe('2005-03-01')
+    expect(plan.expediente).toEqual({ fecha_inicio_posesion: '2005-01-01', origen_posesion: 'otro', origen_posesion_detalle: 'Me la dejó mi abuela' })
+    expect(plan.respuestas['casa.desde'].aplicado).toBe('2005-01-01')
   })
 
   it('no pisa un dato cargado a mano en la oficina', () => {
@@ -39,9 +39,9 @@ describe('planDeAplicacion', () => {
   it('sí actualiza lo que el mismo relevamiento escribió antes (corrección del relevador)', () => {
     const plan = planDeAplicacion({
       hoy, expediente: { ...vacio, fecha_inicio_posesion: '2005-03-01' }, titular, personas: [],
-      respuestas: { 'casa.desde': { texto: 'desde abril del 2005', origen: 'mano', aplicado: '2005-03-01' } },
+      respuestas: { 'casa.desde': { texto: 'desde el 2006', origen: 'mano', aplicado: '2005-03-01' } },
     })
-    expect(plan.expediente.fecha_inicio_posesion).toBe('2005-04-01')
+    expect(plan.expediente.fecha_inicio_posesion).toBe('2006-01-01')
   })
 
   it('crea a los familiares y después los actualiza sin duplicarlos', () => {

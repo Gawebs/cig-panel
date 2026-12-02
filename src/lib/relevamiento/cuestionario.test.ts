@@ -16,10 +16,10 @@ describe('palabrasACifras', () => {
 })
 
 describe('interpretar', () => {
-  it('fecha con mes y año', () => {
+  it('fecha con mes y año: queda solo el año', () => {
     const r = interpretar(p('casa.desde'), 'Desde marzo del 2005, más o menos.', hoy)
-    expect(r.valor).toBe('2005-03-01')
-    expect(r.extra?.precision).toBe('mes')
+    expect(r.valor).toBe('2005-01-01')
+    expect(r.muestra).toBe('2005')
   })
   it('fecha solo con año, en palabras o de dos cifras', () => {
     expect(interpretar(p('casa.desde'), 'Desde el dos mil ocho', hoy).valor).toBe('2008-01-01')
@@ -41,7 +41,7 @@ describe('interpretar', () => {
   it('servicios con el texto real que devolvió el reconocedor', () => {
     expect(interpretar(p('casa.servicios'), 'tenemos agua y luz, pero gas no, y tampoco cloacas.', hoy).valor).toEqual(['agua', 'luz'])
     expect(interpretar(p('titular.telefono'), '3-8-1, 5-5-5-1-2-3-4', hoy).valor).toBe('3815551234')
-    expect(interpretar(p('casa.desde'), 'vivo acá desde marzo del 2005, más o menos.', hoy).valor).toBe('2005-03-01')
+    expect(interpretar(p('casa.desde'), 'vivo acá desde marzo del 2005, más o menos.', hoy).valor).toBe('2005-01-01')
   })
   it('servicios: "no tenemos gas" no marca gas', () => {
     expect(interpretar(p('casa.servicios'), 'Luz sí. No tenemos gas.', hoy).valor).toEqual(['luz'])
@@ -77,6 +77,10 @@ describe('interpretar', () => {
 })
 
 describe('cuestionario', () => {
+  it('ya no pregunta a qué se dedica el titular, pero reconoce las respuestas viejas', () => {
+    expect(cuestionario('ley_5670', 1).some((q) => q.clave === 'titular.ocupacion')).toBe(false)
+    expect(preguntaPorClave('titular.ocupacion')).not.toBeNull()
+  })
   it('la pregunta del IPVDU va solo en La Milagrosa', () => {
     expect(cuestionario('ley_pierri', 0).some((q) => q.clave === 'casa.ipvdu')).toBe(false)
     expect(cuestionario('ley_5670', 0).some((q) => q.clave === 'casa.ipvdu')).toBe(true)
@@ -100,6 +104,6 @@ describe('aviso cuando una respuesta no se pasa a la ficha', () => {
     expect(aviso.grave).toBe(false)
     expect(aviso.texto).not.toMatch(/2005/)
     expect(aviso.texto).toMatch(/revoque/)
-    expect(avisoNoEntendido(preguntaPorClave('casa.desde')!).texto).toMatch(/fecha/)
+    expect(avisoNoEntendido(preguntaPorClave('casa.desde')!).texto).toMatch(/año/)
   })
 })

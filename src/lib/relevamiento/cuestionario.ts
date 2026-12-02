@@ -59,14 +59,21 @@ export const DESTINOS: Opcion[] = [
 ]
 
 export const PREGUNTAS_TITULAR: Pregunta[] = [
-  { clave: 'titular.ocupacion', texto: '¿A qué se dedica usted?', tipo: 'texto', destino: { tipo: 'titular', campo: 'ocupacion' } },
   { clave: 'titular.telefono', texto: '¿Cuál es su número de teléfono?', ayuda: 'Que lo diga número por número.', tipo: 'telefono', destino: { tipo: 'titular', campo: 'telefono' } },
-  { clave: 'casa.desde', texto: '¿Desde qué mes y año vive en esta casa?', tipo: 'fecha', destino: { tipo: 'expediente', campo: 'fecha_inicio_posesion' } },
+  { clave: 'casa.desde', texto: '¿Desde qué año vive en esta casa?', tipo: 'fecha', destino: { tipo: 'expediente', campo: 'fecha_inicio_posesion' } },
   { clave: 'casa.origen', texto: '¿Cómo llegó a esta casa? ¿La compró o fue de otra forma?', ayuda: 'Si no la compró, que cuente cómo.', tipo: 'origen', destino: { tipo: 'expediente', campo: 'origen_posesion' } },
   { clave: 'casa.destino', texto: '¿La casa la usa solo para vivir, para un negocio, o para las dos cosas?', tipo: 'opcion', opciones: DESTINOS, destino: { tipo: 'observacion', campo: 'destino' } },
   { clave: 'casa.servicios', texto: '¿Qué servicios tiene la casa: agua, luz, gas natural, cloacas?', tipo: 'varias', opciones: SERVICIOS, destino: { tipo: 'observacion', campo: 'servicios' } },
   { clave: 'casa.mejoras', texto: '¿Qué arreglos o mejoras le hizo a la casa? Por ejemplo una pieza más, el baño, revoque, pisos, cielorraso o pintura.', tipo: 'varias', opciones: MEJORAS, destino: { tipo: 'observacion', campo: 'mejoras' } },
   { clave: 'casa.ipvdu', texto: '¿Tiene algún papel del Instituto de la Vivienda, el IPVDU?', tipo: 'si_no', destino: { tipo: 'expediente', campo: 'tiene_documentacion_ipvdu' }, leyes: ['ley_5670'] },
+]
+
+/**
+ * Preguntas que ya no se hacen. Se siguen reconociendo para que un celular con respuestas viejas
+ * sin enviar pueda sincronizar (el servidor rechaza las claves que no conoce).
+ */
+const PREGUNTAS_RETIRADAS: Pregunta[] = [
+  { clave: 'titular.ocupacion', texto: '¿A qué se dedica usted?', tipo: 'texto', destino: { tipo: 'titular', campo: 'ocupacion' } },
 ]
 
 /** Preguntas por cada persona que vive con el titular. La clave lleva el número de persona. */
@@ -93,7 +100,7 @@ export function cuestionario(ley: string, familiares: number): Pregunta[] {
 export function preguntaPorClave(clave: string): Pregunta | null {
   const familiar = /^familiar\.(\d+)\./.exec(clave)
   if (familiar) return preguntasFamiliar(Number(familiar[1])).find((p) => p.clave === clave) ?? null
-  return [...PREGUNTAS_TITULAR, PREGUNTA_CIERRE].find((p) => p.clave === clave) ?? null
+  return [...PREGUNTAS_TITULAR, PREGUNTA_CIERRE, ...PREGUNTAS_RETIRADAS].find((p) => p.clave === clave) ?? null
 }
 
 // ───────────────────────── Interpretar lo que dijo el vecino ─────────────────────────
@@ -104,7 +111,7 @@ export interface Interpretacion {
   valor: Valor
   /** Texto para mostrar: el valor tal como queda en el formulario. */
   muestra: string
-  /** Datos de más: el detalle del origen, la precisión de la fecha. */
+  /** Datos de más: el detalle del origen. */
   extra?: Record<string, string>
 }
 
@@ -175,23 +182,16 @@ export function palabrasACifras(texto: string): string {
   return salida.join(' ')
 }
 
-const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
-
+/** Solo interesa el año: se guarda como AAAA-01-01 y los formularios imprimen el año. Si dicen el mes, se ignora. */
 function interpretarFecha(texto: string, hoy = new Date()): Interpretacion {
-  const t = palabrasACifras(texto).replace(/setiembre/g, 'septiembre')
+  const t = palabrasACifras(texto)
   const anio4 = /\b(19[4-9]\d|20[0-9]\d)\b/.exec(t)
   // "en el 98", "desde el noventa y ocho": año de dos cifras
   const anio2 = anio4 ? null : /\b(?:el|del|en|año|ano)\s+(\d{2})\b/.exec(t)
   let anio = anio4 ? Number(anio4[1]) : anio2 ? Number(anio2[1]) + (Number(anio2[1]) > hoy.getFullYear() % 100 ? 1900 : 2000) : null
   if (anio !== null && anio > hoy.getFullYear()) anio = null
   if (anio === null) return { valor: null, muestra: '' }
-  const mes = MESES.findIndex((m) => t.includes(m))
-  const fecha = `${anio}-${String(mes >= 0 ? mes + 1 : 1).padStart(2, '0')}-01`
-  return {
-    valor: fecha,
-    muestra: mes >= 0 ? `${MESES[mes]} de ${anio}` : `${anio}`,
-    extra: { precision: mes >= 0 ? 'mes' : 'anio' },
-  }
+  return { valor: `${anio}-01-01`, muestra: `${anio}` }
 }
 
 function interpretarTelefono(texto: string): Interpretacion {
@@ -297,7 +297,7 @@ export function interpretar(pregunta: Pregunta, texto: string, hoy = new Date())
 export function avisoNoEntendido(pregunta: Pregunta): { texto: string; grave: boolean } {
   switch (pregunta.tipo) {
     case 'fecha':
-      return { texto: 'No se entiende la fecha: escribila más clara (por ejemplo “marzo de 2005” o “2005”).', grave: true }
+      return { texto: 'No se entiende el año: escribilo con las cuatro cifras (por ejemplo “2005”).', grave: true }
     case 'telefono':
       return { texto: 'No se entiende el teléfono: escribilo con la característica (por ejemplo 381 555 1234).', grave: true }
     case 'edad':

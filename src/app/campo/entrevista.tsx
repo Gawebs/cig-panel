@@ -183,7 +183,7 @@ export function Entrevista({ r, actualizar, enLinea, siguiente }: { r: Relevamie
         <p className="rounded-lg bg-azul-suave p-2 text-sm">Preparando el reconocimiento de voz (solo la primera vez, conviene con wifi): {Math.round(cargaModelo)}%</p>
       )}
       <div className="h-1.5 overflow-hidden rounded-full bg-linea">
-        <div className="h-full bg-ok transition-all" style={{ width: `${(Object.keys(r.respuestas).length / total) * 100}%` }} />
+        <div className="h-full bg-ok transition-all" style={{ width: `${(lista.filter((p) => p.tipo === 'pregunta' && r.respuestas[p.pregunta.clave]).length / total) * 100}%` }} />
       </div>
 
       {paso.tipo === 'familia' ? (
