@@ -76,13 +76,19 @@ const PREGUNTAS_RETIRADAS: Pregunta[] = [
   { clave: 'titular.ocupacion', texto: '¿A qué se dedica usted?', tipo: 'texto', destino: { tipo: 'titular', campo: 'ocupacion' } },
 ]
 
+/** Lo mismo, para las preguntas de cada familiar. */
+function preguntasFamiliarRetiradas(n: number): Pregunta[] {
+  return [
+    { clave: `familiar.${n}.ocupacion`, texto: '¿A qué se dedica? Si estudia, trabaja o está en la casa.', tipo: 'texto', destino: { tipo: 'familiar', campo: 'ocupacion' } },
+  ]
+}
+
 /** Preguntas por cada persona que vive con el titular. La clave lleva el número de persona. */
 export function preguntasFamiliar(n: number): Pregunta[] {
   return [
     { clave: `familiar.${n}.nombre`, texto: '¿Cómo se llama? Nombre y apellido.', tipo: 'nombre', destino: { tipo: 'familiar', campo: 'nombre' } },
     { clave: `familiar.${n}.edad`, texto: '¿Qué edad tiene?', tipo: 'edad', destino: { tipo: 'familiar', campo: 'edad' } },
     { clave: `familiar.${n}.vinculo`, texto: '¿Qué es de usted? Hijo, pareja, nieto…', tipo: 'texto', destino: { tipo: 'familiar', campo: 'vinculo' } },
-    { clave: `familiar.${n}.ocupacion`, texto: '¿A qué se dedica? Si estudia, trabaja o está en la casa.', tipo: 'texto', destino: { tipo: 'familiar', campo: 'ocupacion' } },
   ]
 }
 
@@ -99,7 +105,10 @@ export function cuestionario(ley: string, familiares: number): Pregunta[] {
 
 export function preguntaPorClave(clave: string): Pregunta | null {
   const familiar = /^familiar\.(\d+)\./.exec(clave)
-  if (familiar) return preguntasFamiliar(Number(familiar[1])).find((p) => p.clave === clave) ?? null
+  if (familiar) {
+    const n = Number(familiar[1])
+    return [...preguntasFamiliar(n), ...preguntasFamiliarRetiradas(n)].find((p) => p.clave === clave) ?? null
+  }
   return [...PREGUNTAS_TITULAR, PREGUNTA_CIERRE, ...PREGUNTAS_RETIRADAS].find((p) => p.clave === clave) ?? null
 }
 

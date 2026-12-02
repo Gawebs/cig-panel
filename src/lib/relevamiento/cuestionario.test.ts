@@ -77,8 +77,9 @@ describe('interpretar', () => {
 })
 
 describe('cuestionario', () => {
-  it('ya no pregunta a qué se dedica el titular, pero reconoce las respuestas viejas', () => {
-    expect(cuestionario('ley_5670', 1).some((q) => q.clave === 'titular.ocupacion')).toBe(false)
+  it('ya no pregunta a qué se dedica nadie, pero reconoce las respuestas viejas', () => {
+    expect(cuestionario('ley_5670', 2).some((q) => q.clave.endsWith('.ocupacion'))).toBe(false)
+    expect(preguntaPorClave('familiar.2.ocupacion')).not.toBeNull()
     expect(preguntaPorClave('titular.ocupacion')).not.toBeNull()
   })
   it('la pregunta del IPVDU va solo en La Milagrosa', () => {
@@ -87,7 +88,7 @@ describe('cuestionario', () => {
   })
   it('agrega las preguntas de cada familiar antes del cierre', () => {
     const q = cuestionario('ley_pierri', 2).map((x) => x.clave)
-    expect(q).toContain('familiar.2.ocupacion')
+    expect(q).toContain('familiar.2.vinculo')
     expect(q[q.length - 1]).toBe('cierre.observaciones')
   })
   it('separa nombre y apellido', () => {
