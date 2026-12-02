@@ -425,17 +425,21 @@ export function Croquis({ r, actualizar, siguiente, domicilio }: { r: Relevamien
           <div className="tarjeta grid gap-3 p-4">
             <h3 className="font-semibold">4. Referencia cercana</h3>
             <p className="-mt-2 text-sm text-tenue">Algo que cualquiera conozca, para encontrar el lote: un negocio, una escuela, una plaza.</p>
-            <div className="flex flex-wrap gap-1.5">
-              {SUGERENCIAS.map((s) => (
-                <button key={s} type="button" onClick={() => cambiarDato('referencia', `${s} `)} className="rounded-full border border-linea bg-papel px-3 py-1 text-sm">
-                  {s}
-                </button>
-              ))}
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Campo etiqueta="Nombre" ayuda="Ej.: Almacén Don José, Escuela N° 123.">
-                <input value={datos.referencia} onChange={(e) => cambiarDato('referencia', e.target.value)} className="campo" />
-              </Campo>
+            <Campo etiqueta="Escribí la referencia" ayuda="Lo que sea: Almacén Don José, Escuela N° 123, gomería, tanque de agua.">
+              <input value={datos.referencia} onChange={(e) => cambiarDato('referencia', e.target.value)} placeholder="Tocá acá y escribí" className="campo" />
+            </Campo>
+            {/* Atajos solo con el casillero vacío: así no borran lo que ya se escribió. */}
+            {!datos.referencia.trim() && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-sm text-tenue">O empezá con:</span>
+                {SUGERENCIAS.map((s) => (
+                  <button key={s} type="button" onClick={() => cambiarDato('referencia', `${s} `)} className="rounded-full border border-linea bg-papel px-3 py-1 text-sm">
+                    {s}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="grid gap-3">
               <Campo etiqueta="¿Sobre qué calle está?">
                 <select value={datos.referenciaLado} onChange={(e) => cambiarDato('referenciaLado', e.target.value as DatosCroquis['referenciaLado'])} className="campo">
                   <option value="frente">Enfrente, sobre la calle del frente</option>
