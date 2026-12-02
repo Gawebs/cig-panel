@@ -468,7 +468,8 @@ export default async function FichaExpediente({ params, searchParams }: { params
               { etiqueta: `${quien}: CUIL`, valor: p.cuil },
               ...(p.rol === 'solicitante' ? [
                 { etiqueta: `${quien}: teléfono`, valor: p.telefono },
-                { etiqueta: `${quien}: correo`, valor: p.correo },
+                // Ya no se pide; si se cargó antes, se muestra porque la web de Catastro tiene ese casillero.
+                ...(p.correo ? [{ etiqueta: `${quien}: correo`, valor: p.correo }] : []),
               ] : []),
             ]
           }),

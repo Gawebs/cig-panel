@@ -17,7 +17,6 @@ export type PersonaFila = {
   dni: string | null
   cuil: string | null
   telefono: string | null
-  correo?: string | null
   domicilio: string | null
   ciudad: string | null
   estado_civil: string | null
@@ -29,7 +28,7 @@ export type PersonaFila = {
 }
 
 const VACIA: Omit<PersonaFila, 'id' | 'rol'> = {
-  solicitante_numero: 1, apellido: '', nombre: '', dni: null, cuil: null, telefono: null, correo: null,
+  solicitante_numero: 1, apellido: '', nombre: '', dni: null, cuil: null, telefono: null,
   domicilio: null, ciudad: null, estado_civil: null, vinculo: null, ocupacion: null,
 }
 
@@ -94,7 +93,8 @@ function FormPersona({ expedienteId, municipioId, persona, onListo }: { expedien
       <input type="hidden" name="sexo" value={ocultos.sexo} />
       <input type="hidden" name="fecha_nacimiento" value={ocultos.fecha_nacimiento} />
       <input type="hidden" name="origen_datos" value={JSON.stringify(origen)} />
-      <LectorDni onLectura={alLeerDni} onFotos={(f) => { fotosDni.current = f }} />
+      {/* Del grupo familiar Catastro no pide la imagen del DNI: solo se escriben los datos. */}
+      {!esFamiliar && <LectorDni onLectura={alLeerDni} onFotos={(f) => { fotosDni.current = f }} />}
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="grid gap-1"><span className="text-sm font-semibold">Apellido</span><input id={`${clave}-apellido`} name="apellido" defaultValue={p.apellido} required className="campo" /></label>
         <label className="grid gap-1"><span className="text-sm font-semibold">Nombre</span><input id={`${clave}-nombre`} name="nombre" defaultValue={p.nombre} className="campo" /></label>
@@ -105,7 +105,6 @@ function FormPersona({ expedienteId, municipioId, persona, onListo }: { expedien
           <input id={`${clave}-sn`} name="solicitante_numero" type="number" min={1} max={10} defaultValue={p.solicitante_numero} className="campo" />
         </label>
         {!esFamiliar && <label className="grid gap-1"><span className="text-sm font-semibold">Teléfono</span><input id={`${clave}-tel`} name="telefono" defaultValue={p.telefono ?? ''} inputMode="tel" className="campo" /></label>}
-        {!esFamiliar && <label className="grid gap-1"><span className="text-sm font-semibold">Correo</span><input id={`${clave}-correo`} name="correo" type="email" defaultValue={p.correo ?? ''} placeholder="nombre@gmail.com" className="campo" /></label>}
         {esSolicitante && (
           <>
             <label className="grid gap-1"><span className="text-sm font-semibold">Domicilio (del DNI)</span><input id={`${clave}-dom`} name="domicilio" defaultValue={p.domicilio ?? ''} className="campo" /></label>

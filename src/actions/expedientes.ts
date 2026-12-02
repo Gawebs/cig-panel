@@ -94,7 +94,6 @@ const esquemaApertura = z.object({
     .transform((v) => (v ? normalizarCuil(v) : v))
     .refine((v) => !v || /^\d{2}-\d{7,8}-\d$/.test(v), 'El CUIL va con guiones: 20-12345678-3.'),
   telefono: opcional(30),
-  correo: opcional(120).refine((v) => !v || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), 'El correo no es válido: revisalo (ejemplo: nombre@gmail.com).'),
   ciudad: propio(80),
   sexo: z.enum(['', 'F', 'M', 'X']).optional(),
   fecha_nacimiento: opcional(10).refine((v) => !v || /^\d{4}-\d{2}-\d{2}$/.test(v), 'Fecha de nacimiento inválida.'),
@@ -144,9 +143,9 @@ export async function abrirExpediente(_prev: Resultado, formData: FormData): Pro
     .eq('solicitante_numero', 1)
     .single()
 
-  // Teléfono, correo y ciudad no los recibe abrir_expediente: se guardan aparte en el titular.
-  if (titular?.id && (d.telefono || d.ciudad || d.correo)) {
-    await supabase.from('case_people').update({ telefono: d.telefono ?? null, ciudad: d.ciudad ?? null, correo: d.correo ?? null }).eq('id', titular.id)
+  // Teléfono y ciudad no los recibe abrir_expediente: se guardan aparte en el titular.
+  if (titular?.id && (d.telefono || d.ciudad)) {
+    await supabase.from('case_people').update({ telefono: d.telefono ?? null, ciudad: d.ciudad ?? null }).eq('id', titular.id)
   }
 
   // Datos catastrales pegados o escritos al abrir (circunscripción, sección, manzana, parcela, matrícula...).
@@ -178,7 +177,6 @@ const esquemaPersona = z.object({
   dni: dniCampo,
   cuil: opcional(20).transform((v) => (v ? normalizarCuil(v) : v)).refine((v) => !v || /^\d{2}-\d{7,8}-\d$/.test(v), 'El CUIL va con guiones: 20-12345678-3.'),
   telefono: opcional(30),
-  correo: opcional(120).refine((v) => !v || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), 'El correo no es válido: revisalo (ejemplo: nombre@gmail.com).'),
   domicilio: propio(160),
   ciudad: propio(80),
   estado_civil: z.enum(['', 'soltero', 'casado', 'viudo', 'divorciado', 'conviviente']).optional().transform((v) => (v === undefined ? undefined : v || null)),
@@ -217,9 +215,9 @@ export async function corregirDatosIniciales(expedienteId: string, titularId: st
     return conValores(formData, 'Cambiaste el padrón: repetilo en el segundo casillero, los dos tienen que coincidir.')
   }
 
-  // El titular se guarda con las mismas reglas que en Personas (DNI repetido, CUIL, correo, de dónde salió cada dato).
+  // El titular se guarda con las mismas reglas que en Personas (DNI repetido, CUIL, de dónde salió cada dato).
   const persona = new FormData()
-  for (const k of ['apellido', 'nombre', 'dni', 'estado_civil', 'cuil', 'telefono', 'correo', 'domicilio', 'ciudad', 'sexo', 'fecha_nacimiento', 'origen_datos']) {
+  for (const k of ['apellido', 'nombre', 'dni', 'estado_civil', 'cuil', 'telefono', 'domicilio', 'ciudad', 'sexo', 'fecha_nacimiento', 'origen_datos']) {
     const v = formData.get(k)
     if (typeof v === 'string') persona.set(k, v)
   }
@@ -295,7 +293,7 @@ async function guardarConyuge(expedienteId: string, formData: FormData): Promise
 }
 
 const NOMBRE_CAMPO: Record<string, string> = {
-  apellido: 'apellido', nombre: 'nombre', dni: 'DNI', cuil: 'CUIL', telefono: 'teléfono', correo: 'correo', domicilio: 'domicilio',
+  apellido: 'apellido', nombre: 'nombre', dni: 'DNI', cuil: 'CUIL', telefono: 'teléfono', domicilio: 'domicilio',
   ciudad: 'ciudad', estado_civil: 'estado civil', vinculo: 'vínculo', ocupacion: 'ocupación', edad_declarada: 'edad', solicitante_numero: 'número de solicitante',
   padron: 'padrón', padron_2: 'segundo padrón', neighborhood_id: 'barrio', locality_id: 'localidad', manzana: 'manzana', lote: 'lote',
   coordenadas: 'coordenadas', notas: 'notas', domicilio_inmueble: 'domicilio del inmueble',

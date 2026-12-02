@@ -98,10 +98,10 @@ describe('Ley Pierri, paso 1', () => {
 })
 
 describe('La Milagrosa y Menem: grupo familiar, sin actas de los padres', () => {
-  it('La Milagrosa pide DNI y acta del grupo familiar y no las de los padres', () => {
+  it('La Milagrosa pide el acta del grupo familiar, no su DNI ni las actas de los padres', () => {
     const c = armarChecklist({ config: configMilagrosa, personas: [titular('soltero'), hijo], documentos: [], fechaApertura: apertura })
     const paso1 = claves(c, 1)
-    expect(paso1).toContain('dni:p3')
+    expect(paso1).not.toContain('dni:p3')
     expect(paso1).toContain('acta_nacimiento:p3')
     expect(paso1.some((k) => k.startsWith('acta_nacimiento_padres'))).toBe(false)
   })

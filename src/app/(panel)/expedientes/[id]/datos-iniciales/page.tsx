@@ -24,7 +24,7 @@ export default async function DatosIniciales({ params }: { params: Promise<{ id:
 
   const { data: titular } = await supabase
     .from('case_people')
-    .select('id, apellido, nombre, dni, estado_civil, cuil, telefono, correo, domicilio, ciudad, sexo, fecha_nacimiento')
+    .select('id, apellido, nombre, dni, estado_civil, cuil, telefono, domicilio, ciudad, sexo, fecha_nacimiento')
     .eq('case_file_id', id)
     .eq('rol', 'solicitante')
     .eq('solicitante_numero', 1)

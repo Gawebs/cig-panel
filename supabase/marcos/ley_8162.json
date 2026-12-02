@@ -20,7 +20,7 @@
     "requisitos": [
       { "clave": "formulario_solicitud", "paso": 1, "titulo": "Formulario de solicitud firmado", "aplica": "expediente", "formulario": "solicitud", "ayuda": "Manzana y lote según el Plano N° 67.856/2013." },
       { "clave": "ddjj", "paso": 1, "titulo": "Declaración jurada firmada", "aplica": "expediente", "formulario": "ddjj", "ayuda": "Origen de la posesión anterior al año 2003 y fecha de inicio." },
-      { "clave": "dni", "paso": 1, "titulo": "DNI (frente y dorso)", "aplica": "persona", "roles": ["solicitante", "conyuge", "grupo_familiar"] },
+      { "clave": "dni", "paso": 1, "titulo": "DNI (frente y dorso)", "aplica": "persona", "roles": ["solicitante", "conyuge"] },
       { "clave": "cuil", "paso": 1, "titulo": "Constancia de CUIL/CUIT", "aplica": "persona", "roles": ["solicitante", "conyuge"] },
       { "clave": "acta_matrimonio", "paso": 1, "titulo": "Acta de matrimonio certificada por el Registro Civil", "aplica": "persona", "roles": ["solicitante"], "condicion": { "estado_civil": ["casado", "viudo"] } },
       { "clave": "acta_defuncion", "paso": 1, "titulo": "Acta de defunción certificada por el Registro Civil", "aplica": "persona", "roles": ["solicitante"], "condicion": { "estado_civil": ["viudo"] } },
