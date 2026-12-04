@@ -4,7 +4,9 @@ import { useEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { aMedioEscribir } from '@/lib/formularios/a-medio-escribir'
 import { useRouter } from 'next/navigation'
 import { enlaceDocumento } from '@/actions/documentos'
-import { guardarFormulario, registrarImpresion } from '@/actions/formularios'
+import { guardarFormulario, registrarImpresion, verificarImpresion } from '@/actions/formularios'
+import type { RegistroFormulario } from '@/lib/formularios/huella'
+import Link from 'next/link'
 import { generarPdf, huellaDe } from '@/lib/formularios/imprimir'
 import { ESTADO_CIVIL_TEXTO, grupoCasilla, type CampoPlantilla, type Plantilla } from '@/lib/formularios/plantillas'
 
@@ -80,14 +82,14 @@ export function EditorFormulario(props: {
   plantilla: Plantilla
   valoresFicha: Record<string, string>
   editable: boolean
-  impreso: { huella: string; fecha: string } | null
+  impreso: RegistroFormulario | null
   /** Documento cargado para cada requisito que se imprime dentro del formulario (croquis, fotos). */
   documentosImagen?: Record<string, string>
   /** Adónde lleva el botón del pie: el formulario que sigue o, si es el último, la ficha. */
   siguiente?: { href: string; texto: string }
   anterior?: { href: string; texto: string }
-  /** Datos obligatorios que todavía faltan en la ficha: se avisan antes de imprimir. */
-  faltanDatos?: string[]
+  /** Lo que falta para que el formulario salga completo: con algo acá no se imprime. */
+  faltan?: string[]
 }) {
   const { plantilla, valoresFicha } = props
   const router = useRouter()
@@ -113,6 +115,8 @@ export function EditorFormulario(props: {
   const hayCambios = Object.keys(cambiados).length > 0
   const huellaActual = huellaDe(valoresFicha)
   const desactualizado = props.impreso && props.impreso.huella !== huellaActual
+  const faltan = props.faltan ?? []
+  const puedeSubirFirmado = Boolean(props.impreso) && !desactualizado && !hayCambios
 
   const escala = ancho / ANCHO_PDF
   const caja = (x0: number, x1: number, y: number, alto = 13) => ({
@@ -203,12 +207,19 @@ export function EditorFormulario(props: {
   }, [])
 
   const imprimir = async () => {
-    const faltan = props.faltanDatos ?? []
-    if (faltan.length && !window.confirm(`Este expediente todavía no tiene:\n\n• ${faltan.join('\n• ')}\n\nSi lo imprimís así, el formulario sale incompleto y hay que volver a hacerlo firmar. ¿Imprimir igual?`)) return
+    if (faltan.length) return
     const ventana = window.open('', '_blank')
     try {
       if (!(await guardar())) { ventana?.close(); return }
       setOcupado(true)
+      // Se vuelve a mirar en el servidor con lo recién guardado: incompleto no se imprime.
+      const v = await verificarImpresion(props.expedienteId, plantilla.clave)
+      if (v.faltan.length || !v.valores || !v.huella) {
+        ventana?.close()
+        setMensaje({ tipo: 'error', texto: `No se puede imprimir: falta ${v.faltan.join('; ')}.` })
+        startTransition(() => router.refresh())
+        return
+      }
       // Croquis y fotos: se bajan los PDF cargados en el expediente y se dibujan dentro del formulario.
       const imagenes: Record<string, ArrayBuffer> = {}
       for (const [requisito, docId] of Object.entries(props.documentosImagen ?? {})) {
@@ -216,12 +227,18 @@ export function EditorFormulario(props: {
         if (url) imagenes[requisito] = await (await fetch(url)).arrayBuffer()
       }
       // Sin código QR: Catastro anula los formularios con agregados que no autorizó.
-      const bytes = await generarPdf(plantilla, valores, imagenes)
+      const bytes = await generarPdf(plantilla, v.valores, imagenes)
+      const r = await registrarImpresion(props.expedienteId, plantilla.clave, v.huella)
+      if (r.error) {
+        ventana?.close()
+        setMensaje({ tipo: 'error', texto: r.error })
+        return
+      }
       const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }))
       if (ventana) ventana.location.href = url
       else window.location.assign(url)
-      await registrarImpresion(props.expedienteId, plantilla.clave, huellaDe(valores))
-      setMensaje({ tipo: 'ok', texto: 'Formulario listo para imprimir. Ya firmado, subilo en el expediente, en su requisito.' })
+      setMensaje({ tipo: 'ok', texto: 'Formulario listo para imprimir. Cuando esté firmado, tocá “Subir firmado” y sacale foto a cada hoja.' })
+      startTransition(() => router.refresh())
     } catch (e) {
       ventana?.close()
       setMensaje({ tipo: 'error', texto: e instanceof Error ? e.message : 'No se pudo generar el formulario.' })
@@ -306,9 +323,15 @@ export function EditorFormulario(props: {
             {ocupado ? 'Guardando…' : hayCambios ? 'Cambios sin guardar (se guardan solos)' : guardadoA ? `✓ Guardado a las ${guardadoA.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}` : '✓ Todo guardado'}
           </span>
         )}
-        <button type="button" onClick={imprimir} disabled={ocupado} className="boton-principal">
+        <button type="button" onClick={imprimir} disabled={ocupado || faltan.length > 0} className="boton-principal" title={faltan.length ? 'Completá lo que falta para poder imprimirlo' : undefined}>
           {ocupado ? 'Preparando…' : 'Imprimir para firmar'}
         </button>
+        {puedeSubirFirmado && props.editable && (
+          <Link href={`/expedientes/${props.expedienteId}/firmado/${plantilla.clave}`} className="boton">
+            {props.impreso?.firmado ? 'Reemplazar firmado' : 'Subir firmado'}
+          </Link>
+        )}
+        {props.impreso?.firmado && !desactualizado && <span className="text-sm font-semibold text-ok">✓ Firmado cargado</span>}
         <span className="flex flex-wrap gap-3 text-sm text-tenue">
           <span><span className="mr-1 inline-block size-3 rounded-sm bg-verde-suave align-middle" />Lleno desde la ficha</span>
           <span><span className="mr-1 inline-block size-3 rounded-sm bg-aviso-suave ring-1 ring-aviso align-middle" />Corregido a mano</span>
@@ -318,10 +341,14 @@ export function EditorFormulario(props: {
       {mensaje && (
         <p role={mensaje.tipo === 'error' ? 'alert' : undefined} className={mensaje.tipo === 'error' ? 'text-error' : 'text-ok'}>{mensaje.texto}</p>
       )}
-      {(props.faltanDatos?.length ?? 0) > 0 && (
-        <p className="rounded-lg bg-aviso-suave px-3 py-2 text-sm text-aviso">
-          Faltan {props.faltanDatos!.length} dato(s) del expediente: {props.faltanDatos!.join('; ')}. Lo que se pueda, completalo acá; el resto, en la ficha.
-        </p>
+      {faltan.length > 0 && (
+        <div role="status" className="rounded-lg bg-aviso-suave px-3 py-2 text-sm text-aviso">
+          <strong>Para imprimirlo tiene que estar completo.</strong> Falta:
+          <ul className="ml-5 list-disc">
+            {faltan.map((f) => <li key={f}>{f}</li>)}
+          </ul>
+          Lo que se pueda, completalo acá; el resto, en la ficha.
+        </div>
       )}
       {plantilla.nota && <p className="text-sm text-tenue">{plantilla.nota}</p>}
 

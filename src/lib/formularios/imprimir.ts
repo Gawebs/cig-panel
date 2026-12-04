@@ -3,13 +3,7 @@
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
 import { textoImpreso, type Plantilla } from './plantillas'
 
-/** Huella de los valores impresos: si cambia, el papel firmado ya no coincide con la ficha. */
-export function huellaDe(valores: Record<string, string>): string {
-  const texto = JSON.stringify(Object.keys(valores).sort().map((k) => [k, valores[k].trim()]))
-  let h = 5381
-  for (let i = 0; i < texto.length; i++) h = ((h << 5) + h + texto.charCodeAt(i)) | 0
-  return (h >>> 0).toString(36)
-}
+export { huellaDe } from './huella'
 
 /** Escribe los valores sobre el PDF original de Catastro. */
 export async function generarPdf(

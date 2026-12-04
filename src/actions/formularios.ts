@@ -8,6 +8,8 @@ import { obtenerContexto } from '@/lib/sesion'
 import { createClient } from '@/lib/supabase/server'
 import { CAMPOS_CATASTRALES, familiaresDe, personaDeSlot, plantillaDe, type FichaPersona, type Slot } from '@/lib/formularios/plantillas'
 import { observacionesEfectivas, type Observaciones } from '@/lib/relevamiento/observaciones'
+import { cargarFormulario } from '@/lib/formularios/cargar'
+import type { RegistroFormulario } from '@/lib/formularios/huella'
 
 const ESTADOS_CIVILES = ['soltero', 'casado', 'viudo', 'divorciado', 'conviviente']
 const SOLO_LECTURA = new Set(['padron', 'localidad'])
@@ -227,13 +229,92 @@ export async function guardarFormulario(
   return { ok: 'Cambios guardados en la ficha del expediente.' }
 }
 
-/** Anota que el formulario se imprimió con estos datos (para avisar si después cambian). */
-export async function registrarImpresion(expedienteId: string, formulario: string, huella: string): Promise<void> {
+/**
+ * Justo antes de imprimir: lo que le falta al formulario para salir completo y, si no falta nada, los
+ * valores tal como quedaron guardados en la ficha (se imprime eso, no lo que hay en pantalla).
+ */
+export async function verificarImpresion(expedienteId: string, formulario: string): Promise<{ faltan: string[]; valores?: Record<string, string>; huella?: string }> {
   await obtenerContexto()
   const supabase = await createClient()
-  const { data } = await supabase.from('case_files').select('formularios_impresos').eq('id', expedienteId).maybeSingle()
-  if (!data) return
-  const impresos = { ...(data.formularios_impresos as Record<string, unknown>), [formulario]: { huella, fecha: new Date().toISOString() } }
-  await supabase.from('case_files').update({ formularios_impresos: impresos }).eq('id', expedienteId)
+  const cargado = await cargarFormulario(supabase, expedienteId, formulario)
+  if (!cargado?.plantilla) return { faltan: ['El formulario no corresponde a este expediente.'] }
+  if (cargado.faltan.length) return { faltan: cargado.faltan }
+  return { faltan: [], valores: cargado.valores, huella: cargado.huellaActual }
+}
+
+/** Anota que el formulario se imprimió con estos datos (para avisar si después cambian). Incompleto no se anota. */
+export async function registrarImpresion(expedienteId: string, formulario: string, huella: string): Promise<{ error?: string }> {
+  await obtenerContexto()
+  const supabase = await createClient()
+  const cargado = await cargarFormulario(supabase, expedienteId, formulario)
+  if (!cargado?.plantilla) return { error: 'El formulario no corresponde a este expediente.' }
+  if (cargado.faltan.length) return { error: `El formulario está incompleto: ${cargado.faltan.join('; ')}.` }
+  if (huella !== cargado.huellaActual) return { error: 'Los datos cambiaron mientras se preparaba el formulario. Volvé a imprimirlo.' }
+  const impresos = (cargado.exp.formularios_impresos ?? {}) as Record<string, RegistroFormulario>
+  // Se conservan el firmado vigente y los anteriores: reimprimir no borra la historia.
+  impresos[formulario] = { ...impresos[formulario], huella, fecha: new Date().toISOString() }
+  const { error } = await supabase.from('case_files').update({ formularios_impresos: impresos }).eq('id', expedienteId)
+  if (error) return { error: `No se pudo anotar la impresión: ${textoError(error)}` }
   revalidatePath(`/expedientes/${expedienteId}`)
+  return {}
+}
+
+/**
+ * Después de cargar el firmado escaneado: queda como vigente el último cargado y los anteriores se
+ * sacan del requisito (no van más a Catastro) pero el archivo se conserva y se anota en el historial.
+ */
+export async function confirmarFirmado(expedienteId: string, formulario: string): Promise<{ error?: string }> {
+  await obtenerContexto()
+  const supabase = await createClient()
+  const cargado = await cargarFormulario(supabase, expedienteId, formulario)
+  if (!cargado?.plantilla) return { error: 'El formulario no corresponde a este expediente.' }
+  const requisito = requisitoDeFormulario(cargado.exp, formulario)
+  if (!requisito) return { error: 'Este formulario no tiene dónde cargarse en el expediente.' }
+  const { registro } = cargado
+  if (!registro) return { error: 'Primero hay que imprimirlo desde el sistema.' }
+
+  const { data: docs } = await supabase
+    .from('case_documents')
+    .select('id, storage_path, nombre_archivo, created_at')
+    .eq('case_file_id', expedienteId)
+    .eq('requisito', requisito)
+    .order('created_at', { ascending: false })
+  if (!docs?.length) return { error: 'No se encontró el firmado cargado.' }
+  const [vigente, ...viejos] = docs
+
+  const ahora = new Date().toISOString()
+  const anteriores = [...(registro.anteriores ?? [])]
+  for (const d of viejos) {
+    const { data: borrado } = await supabase.from('case_documents').delete().eq('id', d.id).select('id')
+    if (!borrado?.length) return { error: 'No se pudo reemplazar el firmado anterior: el expediente ya no se edita en este estado.' }
+    if (d.storage_path) anteriores.push({ ruta: d.storage_path, nombre: d.nombre_archivo, cargado: d.created_at, reemplazado: ahora })
+  }
+
+  const impresos = (cargado.exp.formularios_impresos ?? {}) as Record<string, RegistroFormulario>
+  impresos[formulario] = { ...registro, firmado: { fecha: ahora, huella: registro.huella, documento: vigente.id }, anteriores }
+  const { error } = await supabase.from('case_files').update({ formularios_impresos: impresos }).eq('id', expedienteId)
+  if (error) return { error: `Se cargó, pero no se pudo anotar en el historial: ${textoError(error)}` }
+  revalidatePath(`/expedientes/${expedienteId}`)
+  return {}
+}
+
+/** Enlace temporal para ver un firmado reemplazado (solo si figura en el historial de ese formulario). */
+export async function enlaceVersionAnterior(expedienteId: string, formulario: string, ruta: string): Promise<{ url?: string; error?: string }> {
+  await obtenerContexto()
+  const supabase = await createClient()
+  const { data } = await supabase.from('case_files').select('municipality_id, formularios_impresos').eq('id', expedienteId).maybeSingle()
+  if (!data) return { error: 'Expediente inexistente o sin acceso.' }
+  const registro = ((data.formularios_impresos ?? {}) as Record<string, RegistroFormulario>)[formulario]
+  if (!ruta.startsWith(`${data.municipality_id}/${expedienteId}/`) || !registro?.anteriores?.some((a) => a.ruta === ruta)) {
+    return { error: 'Esa versión no existe.' }
+  }
+  const { data: firmada, error } = await supabase.storage.from('expedientes').createSignedUrl(ruta, 300)
+  if (error || !firmada) return { error: 'No se pudo abrir el documento.' }
+  return { url: firmada.signedUrl }
+}
+
+/** Requisito del checklist donde va el firmado de un formulario, según la configuración de la ley. */
+function requisitoDeFormulario(exp: Record<string, unknown>, formulario: string): string | null {
+  const config = (exp.legal_frameworks as { config?: { requisitos?: { clave: string; formulario?: string }[] } } | null)?.config
+  return config?.requisitos?.find((r) => r.formulario === formulario)?.clave ?? null
 }

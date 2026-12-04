@@ -18,7 +18,9 @@ import { Personas, type PersonaFila } from './personas'
 import { SeccionCatastro, type Observacion } from './catastro'
 import { PasosExpediente } from '@/components/pasos-expediente'
 
-// Requisito del checklist → formulario que se imprime para firmar
+// Requisito del checklist → formulario que se imprime para firmar.
+// Esos firmados no se cargan desde la ficha sino desde "Subir firmado" (controla que el papel coincida
+// con la ficha y guarda el anterior como versión).
 const FORMULARIO_DE: Record<string, string> = {
   formulario_solicitud: 'solicitud',
   anexo_i: 'anexo_i',
@@ -183,9 +185,16 @@ export default async function FichaExpediente({ params, searchParams }: { params
             : <span className="block text-sm text-tenue">Escribilas abajo, en <a href="#inmueble" className="font-semibold text-azul hover:underline">Inmueble</a> (como las da Google Maps) y listo: no hace falta subir un archivo.</span>
         )}
         {FORMULARIO_DE[i.requisito] && ley.config.formularios.some((f) => f.clave === FORMULARIO_DE[i.requisito]) && (
-          <Link href={`/expedientes/${id}/formularios/${FORMULARIO_DE[i.requisito]}`} className="mt-1 inline-block text-sm font-semibold text-azul hover:underline">
-            Abrir el formulario para imprimir →
-          </Link>
+          <span className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm font-semibold">
+            <Link href={`/expedientes/${id}/formularios/${FORMULARIO_DE[i.requisito]}`} className="text-azul hover:underline">
+              Abrir el formulario para imprimir →
+            </Link>
+            {editable && (
+              <Link href={`/expedientes/${id}/firmado/${FORMULARIO_DE[i.requisito]}`} className="text-azul hover:underline">
+                {docsDe(i).length ? 'Reemplazar firmado →' : 'Subir firmado →'}
+              </Link>
+            )}
+          </span>
         )}
         {!(i.requisito === 'coordenadas' && !(documentos ?? []).some((d) => d.requisito === 'coordenadas')) && <CargaDocumento
           expedienteId={id}
@@ -195,7 +204,7 @@ export default async function FichaExpediente({ params, searchParams }: { params
           personaId={i.personaId}
           anio={i.anio}
           tiposPrueba={i.requisito === 'prueba_posesion' ? tiposDePrueba(ley.config.pruebas_posesion.tipos_aceptados) : undefined}
-          editable={editable}
+          editable={editable && !(FORMULARIO_DE[i.requisito] && ley.config.formularios.some((f) => f.clave === FORMULARIO_DE[i.requisito]))}
           documentos={docsDe(i)}
         />}
       </div>

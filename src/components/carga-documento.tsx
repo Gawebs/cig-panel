@@ -35,6 +35,10 @@ export function CargaDocumento(props: {
   tiposPrueba?: string[]
   documentos: DocumentoCargado[]
   editable: boolean
+  /** Firmados de formularios: no se quitan, el nuevo reemplaza al anterior y este queda en el historial. */
+  sinQuitar?: boolean
+  /** Se llama después de cargar (por ejemplo, para pasar el firmado anterior al historial). */
+  alCargar?: () => Promise<{ error?: string }>
 }) {
   const router = useRouter()
   const [paginas, setPaginas] = useState<File[]>([])
@@ -75,6 +79,8 @@ export function CargaDocumento(props: {
       })
       setPaginas([])
       setConTicket(false)
+      const r = await props.alCargar?.()
+      if (r?.error) setError(r.error)
       startTransition(() => router.refresh())
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo cargar el documento.')
@@ -109,7 +115,7 @@ export function CargaDocumento(props: {
               <button type="button" onClick={() => ver(d.id)} className="text-azul underline-offset-2 hover:underline">
                 Ver {d.tipo_prueba ? TIPOS_PRUEBA[d.tipo_prueba] ?? 'prueba' : 'documento'} ({d.paginas ?? 1} pág.)
               </button>
-              {props.editable && !d.firmado && (
+              {props.editable && !d.firmado && !props.sinQuitar && (
                 <button type="button" onClick={() => quitar(d.id)} className="text-tenue hover:text-error">Quitar</button>
               )}
             </li>
