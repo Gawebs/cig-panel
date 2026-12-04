@@ -5,7 +5,6 @@ import { aMedioEscribir } from '@/lib/formularios/a-medio-escribir'
 import { useRouter } from 'next/navigation'
 import { enlaceDocumento } from '@/actions/documentos'
 import { guardarFormulario, registrarImpresion } from '@/actions/formularios'
-import { urlQr } from '@/lib/formularios/qr'
 import { generarPdf, huellaDe } from '@/lib/formularios/imprimir'
 import { ESTADO_CIVIL_TEXTO, grupoCasilla, type CampoPlantilla, type Plantilla } from '@/lib/formularios/plantillas'
 
@@ -76,7 +75,7 @@ function PaginaPdf({ archivo, numero, ancho }: { archivo: string; numero: number
 
 export function EditorFormulario(props: {
   expedienteId: string
-  /** Número interno: va en el QR de cada hoja para subir el formulario firmado desde el celular. */
+  /** Número interno del expediente. */
   numero?: string
   plantilla: Plantilla
   valoresFicha: Record<string, string>
@@ -216,12 +215,13 @@ export function EditorFormulario(props: {
         const { url } = await enlaceDocumento(props.expedienteId, docId)
         if (url) imagenes[requisito] = await (await fetch(url)).arrayBuffer()
       }
-      const bytes = await generarPdf(plantilla, valores, imagenes, props.numero ? urlQr(window.location.origin, props.numero, plantilla.clave) : null)
+      // Sin código QR: Catastro anula los formularios con agregados que no autorizó.
+      const bytes = await generarPdf(plantilla, valores, imagenes)
       const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }))
       if (ventana) ventana.location.href = url
       else window.location.assign(url)
       await registrarImpresion(props.expedienteId, plantilla.clave, huellaDe(valores))
-      setMensaje({ tipo: 'ok', texto: 'Formulario listo para imprimir. Ya firmado, escaneá con el celular el código QR de arriba a la derecha para subirlo.' })
+      setMensaje({ tipo: 'ok', texto: 'Formulario listo para imprimir. Ya firmado, subilo en el expediente, en su requisito.' })
     } catch (e) {
       ventana?.close()
       setMensaje({ tipo: 'error', texto: e instanceof Error ? e.message : 'No se pudo generar el formulario.' })

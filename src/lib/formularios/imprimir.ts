@@ -2,7 +2,6 @@
 
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
 import { textoImpreso, type Plantilla } from './plantillas'
-import { dibujarQr } from './qr'
 
 /** Huella de los valores impresos: si cambia, el papel firmado ya no coincide con la ficha. */
 export function huellaDe(valores: Record<string, string>): string {
@@ -18,8 +17,6 @@ export async function generarPdf(
   valores: Record<string, string>,
   /** PDF cargados en el expediente, por requisito (croquis, fotos), para dibujarlos dentro del formulario. */
   imagenes: Record<string, ArrayBuffer> = {},
-  /** Dirección que va en el código QR de cada hoja (para subir el formulario firmado desde el celular). */
-  qr?: string | null,
 ): Promise<Uint8Array> {
   const original = await fetch(plantilla.archivo).then((r) => {
     if (!r.ok) throw new Error('No se pudo cargar el formulario original.')
@@ -126,7 +123,7 @@ export async function generarPdf(
     p.drawPage(hoja, { x: im.x0 + (ancho - w) / 2, y: p.getHeight() - im.y0 - (alto + h) / 2, width: w, height: h })
   }
 
-  if (qr) for (const n of plantilla.paginas) dibujarQr(pagina(n), qr)
+  // Nunca agregar marcas propias (QR, logos, sellos): Catastro anula los formularios con agregados no autorizados.
 
   for (let i = pdf.getPageCount() - 1; i >= 0; i--) if (!plantilla.paginas.includes(i)) pdf.removePage(i)
   return pdf.save()
